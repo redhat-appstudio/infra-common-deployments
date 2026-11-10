@@ -25,3 +25,13 @@ spec:
       autoPromotionEnabled: true
     - stage: ring-4-konflux-operator
       autoPromotionEnabled: true
+    - stage: ring-0-vector-tekton-logs-collector
+      autoPromotionEnabled: true
+    - stage: ring-1-vector-tekton-logs-collector
+      autoPromotionEnabled: true
+    - stage: ring-2-vector-tekton-logs-collector
+      autoPromotionEnabled: true
+    - stage: ring-3-vector-tekton-logs-collector
+      autoPromotionEnabled: true
+    - stage: ring-4-vector-tekton-logs-collector
+      autoPromotionEnabled: true
