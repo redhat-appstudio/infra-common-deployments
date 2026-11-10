@@ -1,0 +1,134 @@
+---
+# All rings mirror the upstream image by digest since Docker Hub image tags are mutable. The
+# Quay tag embeds a digest prefix so a rebuilt upstream version never overwrites a tag another
+# ring runs, and each ring's chart values pin the full mirrored Quay digest. The chart also uses
+# image.tag as the app.kubernetes.io/version label, so the tag must stay a valid label value.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: prepare-vector-tekton-logs-collector
+spec:
+  vars:
+    - name: srcPath
+    - name: freightPath
+    - name: repoURL
+    - name: component
+    - name: targetRing
+    - name: chartRepoURL
+      value: https://helm.vector.dev
+    - name: destImageRepoURL
+      value: quay.io/openshift-pipeline/vector
+    - name: srcImageRepoURL
+      value: docker.io/timberio/vector
+  steps:
+    - uses: fail
+      as: validate-bundle
+      if: >-
+        ${{ ctx.targetFreight.origin.name != 'vector-tekton-logs-collector' || vars.component != ctx.targetFreight.origin.name ||
+        vars.targetRing not in ['ring-0', 'ring-1', 'ring-2', 'ring-3', 'ring-4'] ||
+        !(commitFrom(vars.repoURL).ID matches '^[0-9a-f]{40}$') || chartFrom(vars.chartRepoURL, 'vector').Version == '' ||
+        !(imageFrom(vars.srcImageRepoURL).Tag matches '^[0-9]+\\.[0-9]+\\.[0-9]+-distroless-libc$') ||
+        !(imageFrom(vars.srcImageRepoURL).Digest matches '^sha256:[0-9a-f]{64}$') }}
+      config:
+        message: Expected vector-tekton-logs-collector Freight containing a Git commit, Helm chart and Docker image, targeting ring 0–4.
+    # Ensures the major.minor versions of the Helm chart and upstream image match. Patches are typically not included in the image tag.
+    - uses: fail
+      as: validate-chart-matches-image
+      if: >-
+        ${{ status('validate-bundle') == 'Skipped' && join(split(chartFrom(vars.chartRepoURL, 'vector').Version, '.')[0:2], '.') !=
+        join(split(split(imageFrom(vars.srcImageRepoURL).Tag, '-')[0], '.')[0:2], '.')}}
+      config:
+        message: >-
+          Helm chart is ${{ join(split(chartFrom(vars.chartRepoURL, 'vector').Version, '.')[0:2], '.') }} but the image is
+          ${{ join(split(split(imageFrom(vars.srcImageRepoURL).Tag, '-')[0], '.')[0:2], '.')}}. Versions must match for a promotion to succeed.
+    # Mirror upstream Docker image to openshift-pipeline's Quay image repo under a digest-derived tag,
+    # e.g. 0.57.0-distroless-libc-<first 8 digest hex>. Existing plain version tags are never written.
+    - uses: oci-push
+      as: mirror-image-to-quay
+      if: ${{ status('validate-bundle') == 'Skipped' && status('validate-chart-matches-image') == 'Skipped' }}
+      config:
+        srcRef: ${{ vars.srcImageRepoURL }}@${{ imageFrom(vars.srcImageRepoURL).Digest }}
+        destRef: ${{ vars.destImageRepoURL }}:${{ imageFrom(vars.srcImageRepoURL).Tag }}-${{ imageFrom(vars.srcImageRepoURL).Digest[7:15] }}
+    # The whole index is copied unmodified, so the Quay digest must equal the Freight's source digest.
+    - uses: fail
+      as: validate-mirrored-digest
+      if: >-
+        ${{ status('mirror-image-to-quay') == 'Succeeded' &&
+        task.outputs['mirror-image-to-quay'].digest != imageFrom(vars.srcImageRepoURL).Digest }}
+      config:
+        message: >-
+          Mirrored Quay digest ${{ task.outputs['mirror-image-to-quay'].digest }} does not match source digest
+          ${{ imageFrom(vars.srcImageRepoURL).Digest }}.
+    # Read previous values to be used in PR details
+    - uses: yaml-parse
+      as: read-previous-chart
+      if: ${{ status('mirror-image-to-quay') == 'Succeeded' && status('validate-mirrored-digest') == 'Skipped' }}
+      config:
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/vector-helm-generator.yaml
+        outputs:
+          - name: version
+            fromExpression: string(version)
+    - uses: yaml-parse
+      as: read-previous-image
+      if: ${{ status('read-previous-chart') == 'Succeeded' }}
+      config:
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/vector-helm-values.yaml
+        outputs:
+          - name: tag
+            fromExpression: >-
+              string(image.tag) + (string(image.sha ?? '') != '' ? '@' + string(image.sha) : '')
+    # Always copy from the immutable Freight checkout, including source deletions.
+    - uses: delete
+      as: delete-old-base-snapshot
+      if: ${{ status('read-previous-image') == 'Succeeded' }}
+      config:
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/base-snapshot
+    - uses: copy
+      as: copy-freight-manifests
+      if: ${{ status('delete-old-base-snapshot') == 'Succeeded' }}
+      config:
+        inPath: ${{ vars.freightPath }}/components/${{ vars.component }}/base
+        outPath: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/base-snapshot
+    # Update Helm chart values
+    - uses: yaml-update
+      as: update-chart-version
+      if: ${{ status('copy-freight-manifests') == 'Succeeded' }}
+      config:
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/vector-helm-generator.yaml
+        updates:
+          - key: version
+            value: ${{ quote(chartFrom(vars.chartRepoURL, 'vector').Version) }}
+    # The chart renders `repository:tag@sha`, pinning the workload to the mirrored Quay digest.
+    - uses: yaml-update
+      as: update-image-tag
+      if: ${{ status('update-chart-version') == 'Succeeded' }}
+      config:
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/vector-helm-values.yaml
+        updates:
+          - key: image.tag
+            value: ${{ quote(imageFrom(vars.srcImageRepoURL).Tag + '-' + imageFrom(vars.srcImageRepoURL).Digest[7:15]) }}
+          - key: image.sha
+            value: ${{ quote(task.outputs['mirror-image-to-quay'].digest) }}
+    - uses: compose-output
+      as: result
+      if: >-
+        ${{ status('validate-bundle') == 'Skipped' && status('validate-chart-matches-image') == 'Skipped' && status('mirror-image-to-quay') == 'Succeeded' &&
+        status('validate-mirrored-digest') == 'Skipped' && status('read-previous-chart') == 'Succeeded' && status('read-previous-image') == 'Succeeded' && status('delete-old-base-snapshot') == 'Succeeded' &&
+        status('copy-freight-manifests') == 'Succeeded' && status('update-chart-version') == 'Succeeded' && status('update-image-tag') == 'Succeeded' }}
+      config:
+        prepared: 'yes'
+        prSummary: |
+          Update vector-tekton-logs-collector's base manifests, Helm chart, and image in ${{ vars.targetRing }}.
+
+          Manifest source: [${{ commitFrom(vars.repoURL).ID[0:12] }}](https://github.com/redhat-appstudio/infra-deployments/commit/${{ commitFrom(vars.repoURL).ID }}).
+        prChanges:
+          - kind: Vector Helm chart
+            previous: ${{ quote(task.outputs['read-previous-chart'].version) }}
+            proposed: ${{ quote(chartFrom(vars.chartRepoURL, 'vector').Version) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/vector-helm-generator.yaml
+          - kind: Vector image
+            previous: ${{ quote(task.outputs['read-previous-image'].tag) }}
+            proposed: >-
+              ${{ quote(imageFrom(vars.srcImageRepoURL).Tag + '-' + imageFrom(vars.srcImageRepoURL).Digest[7:15] + '@' +
+              task.outputs['mirror-image-to-quay'].digest) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/vector-helm-values.yaml

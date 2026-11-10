@@ -8,6 +8,7 @@ resources:
   - base
   - components/konflux-operator
   - components/pipeline-service
+  - components/vector-tekton-logs-collector
 
 components:
   - ../../shared/promotion-tasks
