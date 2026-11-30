@@ -78,6 +78,8 @@ spec:
       kind: CronJob
     - group: pulp.konflux-ci.dev
       kind: PulpAccessRequest
+    - group: konflux-ci.dev
+      kind: NudgeConfig
   # Enables namespace orphaned resource monitoring.
   orphanedResources:
     warn: false
