@@ -80,6 +80,8 @@ spec:
       kind: PulpAccessRequest
     - group: konflux-ci.dev
       kind: NudgeConfig
+    - group: appstudio.redhat.com
+      kind: NudgeConfig
   # Enables namespace orphaned resource monitoring.
   orphanedResources:
     warn: false
