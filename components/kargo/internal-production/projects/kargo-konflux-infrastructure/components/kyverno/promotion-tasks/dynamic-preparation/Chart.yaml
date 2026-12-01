@@ -1,0 +1,4 @@
+apiVersion: v2
+name: kyverno-dynamic-preparation
+description: Draft Kargo task for preparing discovered Kyverno overlays
+version: 0.1.0

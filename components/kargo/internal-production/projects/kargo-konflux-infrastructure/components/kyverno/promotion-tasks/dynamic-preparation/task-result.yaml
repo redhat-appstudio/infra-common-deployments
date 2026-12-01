@@ -1,0 +1,16 @@
+    - uses: compose-output
+      as: result
+      if: >-
+        ${{ status('discover') == 'Succeeded' && status('validate-inventory') == 'Skipped' &&
+        all(0..(len(task.outputs['discover'].plan.candidates) - 1), {
+          let index = #;
+          status('inspect-' + string(index)) == 'Succeeded' && status('validate-' + string(index)) == 'Skipped' &&
+          (task.outputs['discover'].plan.candidates[index] not in task.outputs['discover'].plan.targets ||
+            status('update-chart-' + string(index)) == 'Succeeded')
+        }) }}
+      config:
+        prepared: 'yes'
+        targets: ${{ task.outputs['discover'].plan.targets }}
+        prSummary: >-
+          Update Kyverno in ${{ vars.targetRing }} to ${{ vars.imageTag }} and chart ${{ vars.chartVersion }}.
+          Overlays ${{ join(task.outputs['discover'].plan.targets, ', ') }}.
