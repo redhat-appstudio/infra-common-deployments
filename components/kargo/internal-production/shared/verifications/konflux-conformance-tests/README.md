@@ -71,7 +71,7 @@ against staging clusters after Kargo promotes a component.
 5. The Launcher Job:
    - Reads the `konflux-bot-0` SA token from the `konflux-conformance-tests-credentials` secret
    - Builds a kubeconfig targeting the staging cluster
-   - Substitutes placeholders in the PipelineRun template ConfigMap
+   - Substitutes non-sensitive placeholders in the PipelineRun template ConfigMap
    - Creates a **PipelineRun** on the staging cluster that builds and tests a real Konflux application end-to-end
    - Polls until the PipelineRun succeeds or fails (every `POLL_INTERVAL` seconds)
 6. The PipelineRun on the staging cluster:
@@ -109,7 +109,7 @@ The Launcher also reads these **template placeholders** from the ConfigMap and s
 | `__RUN_ID__` | Generated: `conformance-<CLUSTER_NAME>-<4-hex-chars>` |
 | `__RUNNER_NS__` | `RUNNER_NAMESPACE` env var |
 | `__APP_NS__` | `APP_NAMESPACE` env var |
-| `__GITHUB_TOKEN__` | `github_pat` field from the `konflux-conformance-tests-credentials` key in the secret |
+
 
 ### PipelineRun (test step)
 
@@ -124,7 +124,7 @@ and consumed by the pre-compiled Ginkgo binary:
 | `E2E_REPO` | `testrepo-private` | Private test repo used in PaC build flows |
 | `E2E_ITS_REPO` | `testrepo` | Public integration test repo |
 | `TEST_ENVIRONMENT` | `upstream` | Tells the suite to target upstream Konflux (not OpenShift-specific paths) |
-| `GITHUB_TOKEN` | `__GITHUB_TOKEN__` → substituted at launch | GitHub PAT for managing PRs in test repos |
+| `GITHUB_TOKEN` | `secretKeyRef`: `<run-id>-github`, key `github-token` | GitHub PAT for managing PRs in test repos |
 | `CUSTOM_DOCKER_BUILD_OCI_TA_MIN_PIPELINE_BUNDLE` | Optional — if unset, the binary uses the value baked in at image build time from the operator manifest at the same commit | Override the pipeline bundle digest for docker-build-oci-ta-min |
 
 ### Secrets
@@ -152,7 +152,7 @@ create these manually. The component deploys:
 
 - Namespace `konflux-managed-tests` — PipelineRun executor namespace
 - Namespace `konflux-conformance-tests` — test Application/Component namespace
-- ServiceAccount `konflux-bot-0` in `konflux-managed-tests` — the Launcher authenticates as this SA to create PipelineRuns; its token is pushed to Vault via PushSecret
+- ServiceAccount `konflux-bot-0` in `konflux-managed-tests` — the Launcher authenticates as this SA to create PipelineRuns and per-run credential Secrets; its token is pushed to Vault via PushSecret
 - ServiceAccount `conformance-test-runner` in `konflux-managed-tests` — PipelineRun runs as this SA; it holds `konflux-admin-user-actions` in both namespaces plus extra RBAC for pods/jobs/roles
 
 ## Kargo integration
@@ -397,3 +397,19 @@ Kargo does not automatically re-run a failed AnalysisRun. To retry:
    ```bash
    kargo promote --project <project> --freight <freight-id> --stage <stage>
    ```
+
+### Per-run GitHub credential Secret
+
+The launcher creates the PipelineRun first to obtain its UID, then creates
+`<run-id>-github` in `konflux-managed-tests` with an owner reference to that run.
+The test step waits for the Secret and receives `GITHUB_TOKEN` through
+`secretKeyRef`; the PAT is not embedded in PipelineRun or TaskRun specifications.
+The PAT is still available to the running test process and must not be logged.
+Existing success/failure cleanup deletes the run and Kubernetes garbage collection
+removes its Secret. If Secret creation fails, the launcher deletes the run and fails.
+
+Deploy the companion `konflux-verifications-rd` RBAC change before this launcher:
+`konflux-bot-0` needs `create` on Secrets in `konflux-managed-tests`.
+No new Secret API permission is needed for `conformance-test-runner` to consume
+an environment variable via `secretKeyRef`. This launcher change targets
+`stone-stage-p01`; the source credential remains in the existing mounted Secret.
