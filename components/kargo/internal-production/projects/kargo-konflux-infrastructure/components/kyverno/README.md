@@ -39,5 +39,29 @@ Helm values stay in their existing cluster locations and are not copied across r
 - A permanently missing image tag blocks promotion. Inspect the companion builds or choose another Freight; do not bypass the check.
 - Soak follows the infrastructure peer policy. It counts time while Freight is current in its upstream Stage; frequent replacements can delay eligibility.
 
+## Draft HTTP preparation task
+
+`prepare-kyverno-ring-via-github` is a regular Kargo PromotionTask. It reads
+the GitHub `main` revision and the selected ring tree, then uses Kargo
+expressions to assemble one set of file changes. The task expects the current
+Kyverno YAML layout and fails before creating a branch if an active overlay
+is incomplete or uses a different image or chart layout. It skips empty
+spoke placeholders and prepares only the shared base in Ring 0.
+
+For an evaluation, pass `targetRing`, `imageTag`, and the `chartVersion` from
+the release-pair resolver. The default `writeRemote: 'no'` returns the base
+SHA, targets, and changed-file count without making GitHub writes. With
+`writeRemote: 'yes'`, the task uses the existing repository credential to
+create a scratch ref at the pinned SHA and submit one GraphQL commit.
+It requires a valid GitHub signature and the expected parent, then clones
+the exact returned commit to `srcPath`. If writing the commit returns an
+ambiguous error, inspect the scratch branch before retrying.
+
+The deployed Stages still call their existing tasks. Before switching a
+Stage, validate the GitHub mutation from a non-production promotion, retain
+the companion image checks, and have the publisher consume the signed
+commit instead of creating another one. Readiness still needs to support
+inventories over 15 targets.
+
 See the [shared workflow guide](../../../../shared/promotion-tasks/README.md)
 for task contracts and troubleshooting.

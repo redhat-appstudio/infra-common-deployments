@@ -1,6 +1,0 @@
-{{- $slots := 128 -}}
-{{ .Files.Get "task-head.yaml" | replace "__CAPACITY__" (toString $slots) | replace "__NAMESPACE__" .Release.Namespace -}}
-{{ range $index := until $slots -}}
-{{ $.Files.Get "slot.yaml" | replace "__INDEX__" (toString $index) -}}
-{{ end -}}
-{{ .Files.Get "task-result.yaml" }}
