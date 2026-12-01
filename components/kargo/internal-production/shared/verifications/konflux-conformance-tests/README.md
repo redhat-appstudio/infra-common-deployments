@@ -17,7 +17,7 @@ against staging clusters after Kargo promotes a component.
   - [Step-by-step](#step-by-step)
 - [Adding a new cluster](#adding-a-new-cluster)
 - [Extending the tests](#extending-the-tests)
-- [Troubleshooting](#troubleshooting)
+- [How to debug conformance tests locally](#how-to-debug-conformance-tests-locally)
   - [Launcher Job logs](#launcher-job-logs)
   - [PipelineRun on the staging cluster](#pipelinerun-on-the-staging-cluster)
   - [Archived PipelineRuns and logs](#archived-pipelineruns-and-logs)
@@ -355,7 +355,11 @@ To add tests for a new component:
 > **No manifest change required here** unless you need a new env var in the
 > PipelineRun. In that case, add it to `conformance-pipelinerun-template.yaml`.
 
-## Troubleshooting
+## How to debug conformance tests locally
+
+Run these commands from your terminal to inspect a conformance suite execution
+on `stone-stage-p01`. Start with the Kargo AnalysisRun to find the exact suite
+PipelineRun name, or go directly to Kubearchive if you already have it.
 
 ### Launcher Job logs
 
