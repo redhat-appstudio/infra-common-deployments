@@ -187,6 +187,66 @@ spec:
       config:
         message: "Expected the following five Kyverno images: kyverno, kyvernopre, background-controller, cleanup-controller,
           kyverno-cli in the stone-stg-rh01 Kustomization."
+    # -- kflux-stg-p02
+    - uses: yaml-parse
+      as: read-previous-images-stg-p02
+      if: >-
+        ${{ status('wait-for-kyverno-init-image') == 'Succeeded' && status('wait-for-kyverno-background-image') == 'Succeeded' &&
+        status('wait-for-kyverno-cli-image') == 'Succeeded' && status('wait-for-kyverno-cleanup-image') == 'Succeeded' }}
+      config:
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-stg-p02/kustomization.yaml
+        outputs:
+          - name: kyvernoImageStgP02
+            fromExpression: filter(images ?? [], {.name == 'reg.kyverno.io/kyverno/kyverno'})
+          - name: kyvernopreImageStgP02
+            fromExpression: filter(images ?? [], {.name == 'reg.kyverno.io/kyverno/kyvernopre'})
+          - name: backgroundControllerImageStgP02
+            fromExpression: filter(images ?? [], {.name == 'reg.kyverno.io/kyverno/background-controller'})
+          - name: cleanupControllerImageStgP02
+            fromExpression: filter(images ?? [], {.name == 'reg.kyverno.io/kyverno/cleanup-controller'})
+          - name: kyvernoCliImageStgP02
+            fromExpression: filter(images ?? [], {.name == 'reg.kyverno.io/kyverno/kyverno-cli'})
+    - uses: fail
+      as: validate-layout-stg-p02
+      if: >-
+        ${{ status('read-previous-images-stg-p02') == 'Succeeded' && (len(task.outputs['read-previous-images-stg-p02'].kyvernoImageStgP02) != 1
+        || len(task.outputs['read-previous-images-stg-p02'].kyvernopreImageStgP02) != 1
+        || len(task.outputs['read-previous-images-stg-p02'].backgroundControllerImageStgP02) != 1
+        || len(task.outputs['read-previous-images-stg-p02'].cleanupControllerImageStgP02) != 1
+        || len(task.outputs['read-previous-images-stg-p02'].kyvernoCliImageStgP02) != 1) }}
+      config:
+        message: "Expected the following five Kyverno images: kyverno, kyvernopre, background-controller, cleanup-controller,
+          kyverno-cli in the kflux-stg-p02 Kustomization."
+    # -- kflux-hub-stg-01
+    - uses: yaml-parse
+      as: read-previous-images-hub-stg-01
+      if: >-
+        ${{ status('wait-for-kyverno-init-image') == 'Succeeded' && status('wait-for-kyverno-background-image') == 'Succeeded' &&
+        status('wait-for-kyverno-cli-image') == 'Succeeded' && status('wait-for-kyverno-cleanup-image') == 'Succeeded' }}
+      config:
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-hub-stg-01/kustomization.yaml
+        outputs:
+          - name: kyvernoImageHubStg01
+            fromExpression: filter(images ?? [], {.name == 'reg.kyverno.io/kyverno/kyverno'})
+          - name: kyvernopreImageHubStg01
+            fromExpression: filter(images ?? [], {.name == 'reg.kyverno.io/kyverno/kyvernopre'})
+          - name: backgroundControllerImageHubStg01
+            fromExpression: filter(images ?? [], {.name == 'reg.kyverno.io/kyverno/background-controller'})
+          - name: cleanupControllerImageHubStg01
+            fromExpression: filter(images ?? [], {.name == 'reg.kyverno.io/kyverno/cleanup-controller'})
+          - name: kyvernoCliImageHubStg01
+            fromExpression: filter(images ?? [], {.name == 'reg.kyverno.io/kyverno/kyverno-cli'})
+    - uses: fail
+      as: validate-layout-hub-stg-01
+      if: >-
+        ${{ status('read-previous-images-hub-stg-01') == 'Succeeded' && (len(task.outputs['read-previous-images-hub-stg-01'].kyvernoImageHubStg01) != 1
+        || len(task.outputs['read-previous-images-hub-stg-01'].kyvernopreImageHubStg01) != 1
+        || len(task.outputs['read-previous-images-hub-stg-01'].backgroundControllerImageHubStg01) != 1
+        || len(task.outputs['read-previous-images-hub-stg-01'].cleanupControllerImageHubStg01) != 1
+        || len(task.outputs['read-previous-images-hub-stg-01'].kyvernoCliImageHubStg01) != 1) }}
+      config:
+        message: "Expected the following five Kyverno images: kyverno, kyvernopre, background-controller, cleanup-controller,
+          kyverno-cli in the kflux-hub-stg-01 Kustomization."
 
     # Update all images
     # -- stone-stage-p01
@@ -233,6 +293,50 @@ spec:
           - image: ${{ vars.upstreamImageRepoURL }}/kyverno-cli
             newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno-cli
             tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
+    # -- kflux-stg-p02
+    - uses: kustomize-set-image
+      as: update-images-stg-p02
+      if: ${{ status('read-previous-images-stg-p02') == 'Succeeded' && status('validate-layout-stg-p02') == 'Skipped' }}
+      config:
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-stg-p02
+        images:
+          - image: ${{ vars.upstreamImageRepoURL }}/kyverno
+            newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno
+            tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
+          - image: ${{ vars.upstreamImageRepoURL }}/kyvernopre
+            newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno-init
+            tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
+          - image: ${{ vars.upstreamImageRepoURL }}/background-controller
+            newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno-background
+            tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
+          - image: ${{ vars.upstreamImageRepoURL }}/cleanup-controller
+            newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno-cleanup
+            tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
+          - image: ${{ vars.upstreamImageRepoURL }}/kyverno-cli
+            newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno-cli
+            tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
+    # -- kflux-hub-stg-01
+    - uses: kustomize-set-image
+      as: update-images-hub-stg-01
+      if: ${{ status('read-previous-images-hub-stg-01') == 'Succeeded' && status('validate-layout-hub-stg-01') == 'Skipped' }}
+      config:
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-hub-stg-01
+        images:
+          - image: ${{ vars.upstreamImageRepoURL }}/kyverno
+            newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno
+            tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
+          - image: ${{ vars.upstreamImageRepoURL }}/kyvernopre
+            newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno-init
+            tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
+          - image: ${{ vars.upstreamImageRepoURL }}/background-controller
+            newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno-background
+            tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
+          - image: ${{ vars.upstreamImageRepoURL }}/cleanup-controller
+            newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno-cleanup
+            tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
+          - image: ${{ vars.upstreamImageRepoURL }}/kyverno-cli
+            newName: ${{ vars.kfluxImageRepoBaseURL }}/kyverno-cli
+            tag: ${{ imageFrom(vars.kfluxKyvernoImageRepoURL).Tag }}
 
     - uses: yaml-update
       as: update-chart-version-stone-stage-p01
@@ -250,14 +354,33 @@ spec:
         updates:
           - key: version
             value: ${{ vars.chartVersion }}
+    - uses: yaml-update
+      as: update-chart-version-kflux-stg-p02
+      if: ${{ status('update-images-stg-p02') == 'Succeeded' }}
+      config:
+        path: ${{ vars.srcPath }}/components/kyverno/rings/ring-1/kflux-stg-p02/kyverno-helm-generator.yaml
+        updates:
+          - key: version
+            value: ${{ vars.chartVersion }}
+    - uses: yaml-update
+      as: update-chart-version-kflux-hub-stg-01
+      if: ${{ status('update-images-hub-stg-01') == 'Succeeded' }}
+      config:
+        path: ${{ vars.srcPath }}/components/kyverno/rings/ring-1/kflux-hub-stg-01/kyverno-helm-generator.yaml
+        updates:
+          - key: version
+            value: ${{ vars.chartVersion }}
 
     # Outputs information for the PR summary
     - uses: compose-output
       as: result
       if: >-
         ${{ status('update-images-stg-p01') == 'Succeeded' && status('update-images-stg-rh01') == 'Succeeded'
+        && status('update-images-stg-p02') == 'Succeeded' && status('update-images-hub-stg-01') == 'Succeeded'
         && status('update-chart-version-stone-stage-p01') == 'Succeeded'
-        && status('update-chart-version-stone-stg-rh01') == 'Succeeded' }}
+        && status('update-chart-version-stone-stg-rh01') == 'Succeeded'
+        && status('update-chart-version-kflux-stg-p02') == 'Succeeded'
+        && status('update-chart-version-kflux-hub-stg-01') == 'Succeeded' }}
       config:
         prepared: 'yes'
         prSummary: |
@@ -326,3 +449,65 @@ spec:
               task.outputs['read-previous-images-stg-rh01'].kyvernoCliImageStgRH01[0].newTag ?? 'not configured')) }}
             proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
             path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/stone-stg-rh01/kustomization.yaml
+          # -- kflux-stg-p02
+          - kind: Kyverno image (stg-p02)
+            previous: >-
+              ${{ quote(string(task.outputs['read-previous-images-stg-p02'].kyvernoImageStgP02[0].digest ??
+              task.outputs['read-previous-images-stg-p02'].kyvernoImageStgP02[0].newTag ?? 'not configured')) }}
+            proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-stg-p02/kustomization.yaml
+          - kind: Kyverno-init image (stg-p02)
+            previous: >-
+              ${{ quote(string(task.outputs['read-previous-images-stg-p02'].kyvernopreImageStgP02[0].digest ??
+              task.outputs['read-previous-images-stg-p02'].kyvernopreImageStgP02[0].newTag ?? 'not configured')) }}
+            proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-stg-p02/kustomization.yaml
+          - kind: Background-controller image (stg-p02)
+            previous: >-
+              ${{ quote(string(task.outputs['read-previous-images-stg-p02'].backgroundControllerImageStgP02[0].digest ??
+              task.outputs['read-previous-images-stg-p02'].backgroundControllerImageStgP02[0].newTag ?? 'not configured')) }}
+            proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-stg-p02/kustomization.yaml
+          - kind: Cleanup-controller image (stg-p02)
+            previous: >-
+              ${{ quote(string(task.outputs['read-previous-images-stg-p02'].cleanupControllerImageStgP02[0].digest ??
+              task.outputs['read-previous-images-stg-p02'].cleanupControllerImageStgP02[0].newTag ?? 'not configured')) }}
+            proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-stg-p02/kustomization.yaml
+          - kind: Kyverno-cli image (stg-p02)
+            previous: >-
+              ${{ quote(string(task.outputs['read-previous-images-stg-p02'].kyvernoCliImageStgP02[0].digest ??
+              task.outputs['read-previous-images-stg-p02'].kyvernoCliImageStgP02[0].newTag ?? 'not configured')) }}
+            proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-stg-p02/kustomization.yaml
+          # -- kflux-hub-stg-01
+          - kind: Kyverno image (hub-stg-01)
+            previous: >-
+              ${{ quote(string(task.outputs['read-previous-images-hub-stg-01'].kyvernoImageHubStg01[0].digest ??
+              task.outputs['read-previous-images-hub-stg-01'].kyvernoImageHubStg01[0].newTag ?? 'not configured')) }}
+            proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-hub-stg-01/kustomization.yaml
+          - kind: Kyverno-init image (hub-stg-01)
+            previous: >-
+              ${{ quote(string(task.outputs['read-previous-images-hub-stg-01'].kyvernopreImageHubStg01[0].digest ??
+              task.outputs['read-previous-images-hub-stg-01'].kyvernopreImageHubStg01[0].newTag ?? 'not configured')) }}
+            proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-hub-stg-01/kustomization.yaml
+          - kind: Background-controller image (hub-stg-01)
+            previous: >-
+              ${{ quote(string(task.outputs['read-previous-images-hub-stg-01'].backgroundControllerImageHubStg01[0].digest ??
+              task.outputs['read-previous-images-hub-stg-01'].backgroundControllerImageHubStg01[0].newTag ?? 'not configured')) }}
+            proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-hub-stg-01/kustomization.yaml
+          - kind: Cleanup-controller image (hub-stg-01)
+            previous: >-
+              ${{ quote(string(task.outputs['read-previous-images-hub-stg-01'].cleanupControllerImageHubStg01[0].digest ??
+              task.outputs['read-previous-images-hub-stg-01'].cleanupControllerImageHubStg01[0].newTag ?? 'not configured')) }}
+            proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-hub-stg-01/kustomization.yaml
+          - kind: Kyverno-cli image (hub-stg-01)
+            previous: >-
+              ${{ quote(string(task.outputs['read-previous-images-hub-stg-01'].kyvernoCliImageHubStg01[0].digest ??
+              task.outputs['read-previous-images-hub-stg-01'].kyvernoCliImageHubStg01[0].newTag ?? 'not configured')) }}
+            proposed: ${{ quote(imageFrom(vars.kfluxKyvernoImageRepoURL).Tag) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/kflux-hub-stg-01/kustomization.yaml
