@@ -18,6 +18,11 @@ against staging clusters after Kargo promotes a component.
 - [Adding a new cluster](#adding-a-new-cluster)
 - [Extending the tests](#extending-the-tests)
 - [Troubleshooting](#troubleshooting)
+  - [Launcher Job logs](#launcher-job-logs)
+  - [PipelineRun on the staging cluster](#pipelinerun-on-the-staging-cluster)
+  - [Archived PipelineRuns and logs](#archived-pipelineruns-and-logs)
+  - [Common failures](#common-failures)
+  - [Re-triggering a failed verification](#re-triggering-a-failed-verification)
 
 <!-- mdformat-toc end -->
 
@@ -354,14 +359,32 @@ To add tests for a new component:
 
 ### Launcher Job logs
 
-```bash
-# Find the Job name from the AnalysisRun
-kubectl get analysisrun -n <kargo-project-ns>
+On the Kargo cluster, check `konflux-managed-conformance` for the
+AnalysisTemplate and the AnalysisRun for the promotion. If the Stage references
+a template in its own project namespace, use that namespace instead.
+Copy the AnalysisRun name from Kargo's verification details.
 
-# Tail Launcher logs
-kubectl logs -n <kargo-project-ns> \
-  -l batch.kubernetes.io/job-name=<analysis-run-job> --tail=100
+```bash
+ANALYSIS_NS=konflux-managed-conformance
+ANALYSIS_RUN='<analysis-run-name>'
+
+oc --context "$KARGO_CONTEXT" -n "$ANALYSIS_NS" get analysistemplates,analysisruns
+oc --context "$KARGO_CONTEXT" -n "$ANALYSIS_NS" describe analysisrun "$ANALYSIS_RUN"
+oc --context "$KARGO_CONTEXT" -n "$ANALYSIS_NS" get jobs -o json |
+  jq -r --arg run "$ANALYSIS_RUN" '.items[] |
+    select(any(.metadata.ownerReferences[]?; .kind == "AnalysisRun" and .name == $run)) |
+    .metadata.name'
+
+JOB='<job-name-from-the-list>'
+oc --context "$KARGO_CONTEXT" -n "$ANALYSIS_NS" logs "job/$JOB" -c launcher
 ```
+
+Look for `[launcher] creating PipelineRun ...` in the Job log. Each execution
+of the full suite on a Stone cluster has a PipelineRun named
+`conformance-stone-{cluster}-{suffix}`, where `{cluster}` is the rest of the
+cluster name after `stone-`. For example, the suite runs on `stone-stage-p01`
+have names beginning with `conformance-stone-stage-p01-`. If the analysis
+retries, check the Job for the relevant attempt to get its exact run name.
 
 ### PipelineRun on the staging cluster
 
@@ -374,6 +397,49 @@ kubectl get pipelinerun -n konflux-managed-tests \
 kubectl logs -n konflux-managed-tests \
   -l tekton.dev/pipelineRun=conformance-<cluster>-<suffix> --all-containers
 ```
+
+### Archived PipelineRuns and logs
+
+On `stone-stage-p01`, use Kubearchive after the launcher or test cleanup
+deletes a PipelineRun. The full suite runs in `konflux-managed-tests`.
+The build and integration PipelineRuns created by the suite are in
+`konflux-conformance-tests`.
+
+Set `STAGE_CONTEXT` to your authenticated `stone-stage-p01` OpenShift context.
+The following commands use its token and require `curl` and `jq`.
+
+```bash
+BASE=https://kubearchive-api-server-product-kubearchive.apps.stone-stage-p01.hpmt.p1.openshiftapps.com
+TOKEN=$(oc --context "$STAGE_CONTEXT" whoami -t)
+
+archive() {
+  printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+    curl -fsS --config - "$BASE$1"
+}
+
+RUNS=/apis/tekton.dev/v1/namespaces/konflux-managed-tests/pipelineruns
+archive "$RUNS?limit=50" |
+  jq -r '.items[].metadata.name | select(startswith("conformance-stone-stage-p01-"))'
+
+RUN='<suite-run-name-from-the-launcher-or-list>'
+archive "$RUNS/$RUN" | jq '.status.conditions'
+archive "$RUNS/$RUN/log"
+```
+
+When the suite log points to a failing build or integration PipelineRun, use
+that run's name to retrieve its status and logs from the application namespace:
+
+```bash
+CHILD_RUNS=/apis/tekton.dev/v1/namespaces/konflux-conformance-tests/pipelineruns
+archive "$CHILD_RUNS?limit=50" | jq -r '.items[].metadata.name'
+
+CHILD='<build-or-integration-run-name>'
+archive "$CHILD_RUNS/$CHILD" | jq '.status.conditions'
+archive "$CHILD_RUNS/$CHILD/log"
+```
+
+Use `?count=true` for a count-only response such as `{"count": 535}`.
+Use the list endpoint without `count=true` to get PipelineRun names.
 
 ### Common failures
 
