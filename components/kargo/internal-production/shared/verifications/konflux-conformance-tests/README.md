@@ -358,7 +358,7 @@ To add tests for a new component:
 ## How to debug conformance tests locally
 
 Run these commands from your terminal to inspect a conformance suite execution
-on `stone-stage-p01`. Start with the Kargo AnalysisRun to find the exact suite
+on the target cluster. Start with the Kargo AnalysisRun to find the exact suite
 PipelineRun name, or go directly to Kubearchive if you already have it.
 
 ### Launcher Job logs
@@ -404,17 +404,20 @@ kubectl logs -n konflux-managed-tests \
 
 ### Archived PipelineRuns and logs
 
-On `stone-stage-p01`, use Kubearchive after the launcher or test cleanup
+Use the target cluster's Kubearchive API after the launcher or test cleanup
 deletes a PipelineRun. The full suite runs in `konflux-managed-tests`.
 The build and integration PipelineRuns created by the suite are in
 `konflux-conformance-tests`.
 
-Set `STAGE_CONTEXT` to your authenticated `stone-stage-p01` OpenShift context.
-The following commands use its token and require `curl` and `jq`.
+Set `BASE` to the Kubearchive API URL for the cluster where the PipelineRun
+executed. Use an authenticated OpenShift context for that same cluster to get
+the token. This example uses `stone-stage-p01` and requires `curl` and `jq`.
 
 ```bash
+CLUSTER_NAME=stone-stage-p01
+TARGET_CONTEXT='<authenticated-context-for-the-target-cluster>'
 BASE=https://kubearchive-api-server-product-kubearchive.apps.stone-stage-p01.hpmt.p1.openshiftapps.com
-TOKEN=$(oc --context "$STAGE_CONTEXT" whoami -t)
+TOKEN=$(oc --context "$TARGET_CONTEXT" whoami -t)
 
 archive() {
   printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
@@ -423,7 +426,8 @@ archive() {
 
 RUNS=/apis/tekton.dev/v1/namespaces/konflux-managed-tests/pipelineruns
 archive "$RUNS?limit=50" |
-  jq -r '.items[].metadata.name | select(startswith("conformance-stone-stage-p01-"))'
+  jq -r --arg prefix "conformance-$CLUSTER_NAME-" \
+    '.items[].metadata.name | select(startswith($prefix))'
 
 RUN='<suite-run-name-from-the-launcher-or-list>'
 archive "$RUNS/$RUN" | jq '.status.conditions'
