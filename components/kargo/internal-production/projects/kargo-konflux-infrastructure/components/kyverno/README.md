@@ -53,8 +53,8 @@ the release-pair resolver. The default `writeRemote: 'no'` returns the base
 SHA, targets, and changed-file count without making GitHub writes. With
 `writeRemote: 'yes'`, the task uses the existing repository credential to
 create a scratch ref at the pinned SHA and submit one GraphQL commit.
-It requires a valid GitHub signature and the expected parent and outputs
-the branch and commit SHA. The Stage clones that exact commit and supplies
+It requires the expected parent and outputs the branch and commit SHA. The
+Stage clones that exact commit and supplies
 it to the existing publisher, which verifies and pushes it to the reusable
 PR branch. The existing CI, merge and readiness tasks run afterward.
 If writing the commit returns an ambiguous error, inspect the scratch

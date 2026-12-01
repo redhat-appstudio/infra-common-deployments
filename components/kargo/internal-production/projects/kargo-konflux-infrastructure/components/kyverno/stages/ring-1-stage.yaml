@@ -104,6 +104,8 @@ spec:
               value: ${{ quote(outputs['promote::result']?.signedCommit ?? '') }}
             - name: preSignedCheckoutSHA
               value: ${{ quote((outputs['clone']?.commits ?? {})[vars.srcPath] ?? '') }}
+            - name: requirePreparedSignature
+              value: 'no'
             - name: mergeMode
               value: ${{ vars.mergeMode }}
             - name: skipProwChecks
