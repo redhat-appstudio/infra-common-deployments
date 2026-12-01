@@ -274,8 +274,9 @@ hexadecimal refs; they are not proof of image provenance.
 After publication, Kargo checks the PR repository, branches and pushed commit.
 If an open PR authored by `konflux-kargo-bot[bot]` has a stale body, Kargo
 replaces it with the current Freight description and keeps its Kargo UI link.
-Unchanged descriptions, merged PRs and other authors skip the update. A failed
-refresh blocks publication. GitHub's description API has no expected-head
+Unchanged descriptions, merged PRs and other authors skip the update. Kargo
+retries transient refresh errors for up to five minutes. A terminal refresh
+failure blocks publication. GitHub's description API has no expected-head
 precondition; the response is checked against the pushed commit before CI.
 
 ## Limits and troubleshooting

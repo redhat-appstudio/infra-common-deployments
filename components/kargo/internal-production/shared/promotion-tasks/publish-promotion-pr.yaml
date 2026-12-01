@@ -202,7 +202,8 @@ spec:
         ${{ status('refreshed-pr-description') == 'Succeeded' &&
          task.outputs['inspect-pr-description'].currentBody != task.outputs['refreshed-pr-description'].description }}
       retry:
-        errorThreshold: 1
+        timeout: 5m
+        errorThreshold: 3
       config:
         method: PATCH
         url: https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/pulls/${{ task.outputs['inspect-pr-description'].prNumber }}
@@ -215,11 +216,16 @@ spec:
             value: application/json
         body: >-
           ${{ asJSON({body: task.outputs['refreshed-pr-description'].description}) }}
+        pollInterval: 2m
         timeout: 30s
         successExpression: |
           response.status == 200 && response.body.head.sha == ${{ quote(task.outputs['push'].commit) }} &&
           response.body.state == 'open'
-        failureExpression: response.status != 200 || response.body.head.sha != ${{ quote(task.outputs['push'].commit) }} || response.body.state != 'open'
+        failureExpression: |
+          response.status in [401, 404] ||
+          (response.status == 403 && response.header('X-RateLimit-Remaining') != '0' &&
+          response.header('Retry-After') == '' && !(lower(response.body?.message ?? '') contains 'rate limit')) ||
+          (response.status == 200 && (response.body.head.sha != ${{ quote(task.outputs['push'].commit) }} || response.body.state != 'open'))
         errorExpression: "'Cannot refresh the promotion PR description or the PR changed (HTTP ' + string(response.status) + ')'"
     # A skipped PR can mean main already has the promoted tree. Verify, never assume.
     - uses: http
