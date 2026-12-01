@@ -7,15 +7,16 @@ spec:
   steps:
     - uses: http
       as: wait-until-open
-      if: >-
-        ${{ let instant = now();
-        let US_TZ = timezone('America/New_York');
-        let EMEA = timezone('Asia/Jerusalem');
-        let boston = instant.In(US_TZ);
-        let israel = instant.In(EMEA);
-        boston.Format('Mon') in ['Sat', 'Sun'] ||
-        (boston.Format('Mon') == 'Fri' && boston.Hour() >= 15) ||
-        (israel.Format('Mon') == 'Mon' && israel.Hour() < 9) }}
+      vars:
+        - name: windowOpen
+          value: >-
+            ${{ let instant = now();
+            let US = instant.In(timezone('America/New_York'));
+            let EMEA = instant.In(timezone('Asia/Jerusalem'));
+            !(US.Format('Mon') in ['Sat', 'Sun'] ||
+            (US.Format('Mon') == 'Fri' && US.Hour() >= 15) ||
+            (EMEA.Format('Mon') == 'Mon' && EMEA.Hour() < 9)) }}
+      if: ${{ !vars.windowOpen }}
       retry:
         # Covers the weekly freeze even when the two regions change clocks on different dates.
         timeout: 96h
@@ -28,12 +29,4 @@ spec:
         insecureSkipTLSVerify: true
         timeout: 15s
         pollInterval: 10m
-        successExpression: |
-          let instant = now();
-          let US_TZ = timezone('America/New_York');
-          let EMEA = timezone('Asia/Jerusalem');
-          let boston = instant.In(US_TZ);
-          let israel = instant.In(EMEA);
-          !(boston.Format('Mon') in ['Sat', 'Sun'] ||
-            (boston.Format('Mon') == 'Fri' && boston.Hour() >= 15) ||
-            (israel.Format('Mon') == 'Mon' && israel.Hour() < 9))
+        successExpression: ${{ quote(vars.windowOpen) }}
