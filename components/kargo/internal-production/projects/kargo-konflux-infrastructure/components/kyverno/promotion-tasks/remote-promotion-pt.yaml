@@ -171,7 +171,7 @@ spec:
       as: inspect-branch
       if: >-
         ${{ status('plan') == 'Succeeded' && status('validate-plan') == 'Skipped' && status('check-readiness-capacity') == 'Skipped' &&
-        vars.writeRemote == 'yes' && any(task.outputs['plan'].overlays, {len(.additions) > 0}) }}
+        vars.writeRemote == 'yes' && any(task.outputs['plan'].overlays, {len(.additions ?? []) > 0}) }}
       config:
         url: https://api.github.com/repos/redhat-appstudio/infra-deployments/git/ref/heads/${{ vars.scratchBranch }}
         headers: *githubHeaders
@@ -210,6 +210,7 @@ spec:
         url: https://api.github.com/graphql
         timeout: 30s
         headers: *githubHeaders
+        # Kargo may omit empty overlay additions when persisting step outputs.
         body: >-
           ${{ asJSON({
             query: 'mutation($input:CreateCommitOnBranchInput!) { createCommitOnBranch(input:$input) { ref { name } commit { oid parents(first:2) { nodes { oid } } } } }',
@@ -217,7 +218,7 @@ spec:
               branch: {repositoryNameWithOwner: 'redhat-appstudio/infra-deployments', branchName: vars.scratchBranch},
               expectedHeadOid: task.outputs['resolve-base'].sha,
               message: {headline: 'chore(kyverno): promote to ' + vars.targetRing},
-              fileChanges: {additions: flatten(map(task.outputs['plan'].overlays, {.additions}))}
+              fileChanges: {additions: flatten(map(task.outputs['plan'].overlays, {.additions ?? []}))}
             } }
           }) }}
         successExpression: >-
@@ -247,17 +248,17 @@ spec:
       if: >-
         ${{ status('plan') == 'Succeeded' &&
         status('validate-plan') == 'Skipped' && status('check-readiness-capacity') == 'Skipped' &&
-        (vars.writeRemote == 'no' || len(flatten(map(task.outputs['plan'].overlays, {.additions}))) == 0 ||
+        (vars.writeRemote == 'no' || len(flatten(map(task.outputs['plan'].overlays, {.additions ?? []}))) == 0 ||
         status('commit') == 'Succeeded') }}
       config:
         baseCommitSHA: ${{ task.outputs['resolve-base'].sha }}
         prepared: >-
           ${{ vars.writeRemote == 'yes' ? 'yes' : 'no' }}
-        noOp: ${{ len(flatten(map(task.outputs['plan'].overlays, {.additions}))) == 0 }}
+        noOp: ${{ len(flatten(map(task.outputs['plan'].overlays, {.additions ?? []}))) == 0 }}
         signedCommit: ${{ task.outputs['commit']?.sha ?? '' }}
         signedBranch: ${{ task.outputs['commit']?.branch ?? '' }}
         targets: ${{ map(filter(task.outputs['plan'].overlays, {! .placeholder}), {.name}) }}
-        changedFiles: ${{ len(flatten(map(task.outputs['plan'].overlays, {.additions}))) }}
+        changedFiles: ${{ len(flatten(map(task.outputs['plan'].overlays, {.additions ?? []}))) }}
         prSummary: >-
           Update Kyverno in ${{ vars.targetRing }} to ${{ vars.imageTag }}.
           Validated chart ${{ vars.chartVersion }} / app ${{ vars.appVersion }} from ${{ vars.sourceRevision }}.
