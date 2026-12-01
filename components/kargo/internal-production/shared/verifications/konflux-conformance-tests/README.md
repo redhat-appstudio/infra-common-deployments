@@ -434,13 +434,42 @@ archive "$RUNS/$RUN" | jq '.status.conditions'
 archive "$RUNS/$RUN/log"
 ```
 
-When the suite log points to a failing build or integration PipelineRun, use
-that run's name to retrieve its status and logs from the application namespace:
+To find the end-to-end build PipelineRuns triggered by a push, list the
+archived runs in the application namespace and filter for `-on-push-` in the
+name, for example `konflux-ci-upstream-ifir-on-push-szgwc`.
 
 ```bash
 CHILD_RUNS=/apis/tekton.dev/v1/namespaces/konflux-conformance-tests/pipelineruns
-archive "$CHILD_RUNS?limit=50" | jq -r '.items[].metadata.name'
+PAGE=$(archive "$CHILD_RUNS?limit=100")
+printf '%s\n' "$PAGE" | jq -r '
+  .items[].metadata.name | select(contains("-on-push-"))'
+```
 
+To list failed on-push runs, select the Tekton `Succeeded` condition with
+status `False`. The output shows the PipelineRun name and failure reason.
+
+```bash
+printf '%s\n' "$PAGE" | jq -r '
+  .items[]
+  | select(.metadata.name | contains("-on-push-"))
+  | .metadata.name as $name
+  | .status.conditions[]?
+  | select(.type == "Succeeded" and .status == "False")
+  | [$name, .reason] | @tsv'
+```
+
+If `.metadata.continue` is present, fetch the next page and rerun the filter.
+
+```bash
+NEXT=$(printf '%s\n' "$PAGE" | jq -r '.metadata.continue // empty | @uri')
+if [ -n "$NEXT" ]; then
+  PAGE=$(archive "$CHILD_RUNS?limit=100&continue=$NEXT")
+fi
+```
+
+Copy a name from the filtered list or the suite log to inspect the run.
+
+```bash
 CHILD='<build-or-integration-run-name>'
 archive "$CHILD_RUNS/$CHILD" | jq '.status.conditions'
 archive "$CHILD_RUNS/$CHILD/log"
