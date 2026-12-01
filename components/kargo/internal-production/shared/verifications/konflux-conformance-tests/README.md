@@ -1,10 +1,16 @@
 # Konflux Conformance Tests
 
-Post-promotion verification that runs the Konflux conformance test suite
-against staging clusters after Kargo promotes a component.
+The Konflux conformance suite checks that core Konflux workflows still work
+after Kargo deploys a component update to staging. The tests create temporary
+Konflux applications and components, trigger builds and integration tests,
+and check the results. Kargo uses the suite outcome to verify the promotion.
 
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=3 --minlevel=2 -->
 
+- [Find conformance PipelineRuns in Kubearchive](#find-conformance-pipelineruns-in-kubearchive)
+  - [Connect to the target cluster](#connect-to-the-target-cluster)
+  - [Find suite runs and failed on-push runs](#find-suite-runs-and-failed-on-push-runs)
+  - [Read a PipelineRun's logs](#read-a-pipelineruns-logs)
 - [Architecture](#architecture)
 - [Files](#files)
 - [Configuration reference](#configuration-reference)
@@ -17,9 +23,81 @@ against staging clusters after Kargo promotes a component.
   - [Step-by-step](#step-by-step)
 - [Adding a new cluster](#adding-a-new-cluster)
 - [Extending the tests](#extending-the-tests)
-- [Troubleshooting](#troubleshooting)
+- [Maintainer troubleshooting](#maintainer-troubleshooting)
+  - [Common failures](#common-failures)
+  - [Re-triggering a failed verification](#re-triggering-a-failed-verification)
 
 <!-- mdformat-toc end -->
+
+## Find conformance PipelineRuns in Kubearchive
+
+A PipelineRun is one execution of a Tekton pipeline. The conformance suite
+runs in `konflux-managed-tests` with names like
+`conformance-stone-stage-p01-f5005cbf`. The individual builds triggered by
+the tests run in `konflux-conformance-tests` with names like
+`konflux-ci-upstream-ifir-on-push-szgwc`.
+
+Start with the suite log to see which test failed. If it names a failing
+build or integration run, look up that run's log next.
+
+### Connect to the target cluster
+
+Log in to the OpenShift cluster where the test ran. Use
+`oc config get-contexts` to find its authenticated context. Set `BASE`
+to the **Kubearchive API URL for that same cluster**. The example below
+uses `stone-stage-p01` and requires `oc`, `curl`, and `jq`.
+
+```bash
+export BASE=https://kubearchive-api-server-product-kubearchive.apps.stone-stage-p01.hpmt.p1.openshiftapps.com
+export TARGET_CONTEXT='<authenticated-context-for-stone-stage-p01>'
+export CLUSTER_NAME=stone-stage-p01
+TOKEN=$(oc --context "$TARGET_CONTEXT" whoami -t)
+
+archive() {
+  printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+    curl -fsS --config - "${BASE%/}$1"
+}
+
+SUITE_RUNS=/apis/tekton.dev/v1/namespaces/konflux-managed-tests/pipelineruns
+E2E_RUNS=/apis/tekton.dev/v1/namespaces/konflux-conformance-tests/pipelineruns
+```
+
+### Find suite runs and failed on-push runs
+
+List the first page of suite runs and on-push builds, including successful
+runs.
+
+```bash
+archive "$SUITE_RUNS?limit=50" |
+  jq -r --arg prefix "conformance-$CLUSTER_NAME-" \
+    '.items[].metadata.name | select(startswith($prefix))'
+
+archive "$E2E_RUNS?limit=50" |
+  jq -r '.items[].metadata.name | select(contains("-on-push-"))'
+```
+
+For a date-filtered report, run the [debug script](debug-conformance.sh) from
+this README's directory. Replace `7` with the number of days to check.
+
+```bash
+bash debug-conformance.sh 7
+```
+
+The script checks all archive pages and lists suite runs of any status plus
+on-push builds whose Tekton `Succeeded` condition is `False`. It shows each
+run's UTC creation time, name, status, and reason.
+
+### Read a PipelineRun's logs
+
+Copy a name from the list or report. Use `SUITE_RUNS` for a full-suite execution
+and `E2E_RUNS` for a build or integration run.
+
+```bash
+RUN='<pipelinerun-name>'
+RUNS=$SUITE_RUNS  # Use $E2E_RUNS for an individual build or integration run.
+archive "$RUNS/$RUN" | jq '.status.conditions'
+archive "$RUNS/$RUN/log"
+```
 
 ## Architecture
 
@@ -87,6 +165,7 @@ against staging clusters after Kargo promotes a component.
 | `konflux-conformance-tests-stone-stage-p01.yaml` | AnalysisTemplate for `stone-stage-p01` — hardcoded cluster URL and credentials reference |
 | `conformance-pipelinerun-template.yaml` | ConfigMap containing the Tekton PipelineRun template; Launcher substitutes `__PLACEHOLDER__` values at run time |
 | `kustomization.yaml` | Lists both resources above |
+| `debug-conformance.sh` | Read-only report of recent conformance runs and failed on-push builds |
 
 ## Configuration reference
 
@@ -350,30 +429,7 @@ To add tests for a new component:
 > **No manifest change required here** unless you need a new env var in the
 > PipelineRun. In that case, add it to `conformance-pipelinerun-template.yaml`.
 
-## Troubleshooting
-
-### Launcher Job logs
-
-```bash
-# Find the Job name from the AnalysisRun
-kubectl get analysisrun -n <kargo-project-ns>
-
-# Tail Launcher logs
-kubectl logs -n <kargo-project-ns> \
-  -l batch.kubernetes.io/job-name=<analysis-run-job> --tail=100
-```
-
-### PipelineRun on the staging cluster
-
-```bash
-# List recent conformance PipelineRuns
-kubectl get pipelinerun -n konflux-managed-tests \
-  -l app.kubernetes.io/part-of=kargo-conformance
-
-# Get logs for a specific run
-kubectl logs -n konflux-managed-tests \
-  -l tekton.dev/pipelineRun=conformance-<cluster>-<suffix> --all-containers
-```
+## Maintainer troubleshooting
 
 ### Common failures
 
