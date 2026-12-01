@@ -57,17 +57,3 @@ report_pipelineruns konflux-managed-tests "conformance-$CLUSTER_NAME-" false
 printf '\nFailed on-push PipelineRuns in konflux-conformance-tests (last %s days)\n' "$1"
 printf 'CREATED (UTC)\tNAME\tSUCCEEDED\tREASON\n'
 report_pipelineruns konflux-conformance-tests '-on-push-' true
-
-if [[ -n ${KARGO_CONTEXT:-} ]]; then
-  analysis_ns=${ANALYSIS_NS:-konflux-managed-conformance}
-  printf '\nConformance AnalysisRuns in %s (last %s days)\n' "$analysis_ns" "$1"
-  printf 'CREATED (UTC)\tNAME\tPHASE\n'
-  oc --context "$KARGO_CONTEXT" --request-timeout=30s -n "$analysis_ns" get analysisruns -o json |
-    jq -r --argjson cutoff "$cutoff" '
-      .items[]
-      | select(any(.spec.metrics[]?; .name == "conformance-tests"))
-      | .metadata.creationTimestamp as $created
-      | select($created != null and ($created | .[0:19] + "Z" | fromdateiso8601) >= $cutoff)
-      | [$created, .metadata.name, (.status.phase // "Pending")]
-      | @tsv'
-fi
