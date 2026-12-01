@@ -7,6 +7,9 @@ metadata:
     argocd.argoproj.io/sync-wave: "2"
 spec:
   url: https://gitlab.cee.redhat.com/exd-guild-hello-operator-gitlab/iib-api-test-index-configs
+  params:
+    - name: pac_env
+      value: production
   git_provider:
     url: "https://gitlab.cee.redhat.com"
     secret:
