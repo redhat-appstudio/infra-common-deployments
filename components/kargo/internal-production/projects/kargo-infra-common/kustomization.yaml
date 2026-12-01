@@ -10,6 +10,7 @@ resources:
   - rover-group-sync
 
 components:
+  - ../../shared/promotion-tasks
   - ../../shared/verifications
 
 commonAnnotations:
