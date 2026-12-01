@@ -30,13 +30,6 @@ spec:
         - name: skipProwChecks
           value: 'true'
       steps:
-        - uses: git-clone
-          as: clone
-          config:
-            repoURL: ${{ vars.repoURL }}
-            checkout:
-              - branch: main
-                path: ${{ vars.srcPath }}
         - task:
             name: resolve-kyverno-release-pair
           as: resolve-release
@@ -44,17 +37,36 @@ spec:
             - name: imageTag
               value: ${{ imageFrom('quay.io/konflux-ci/kyverno/kyverno').Tag }}
         - task:
-            name: promote-kyverno-images-ring-0
+            name: verify-kyverno-companion-images
+          as: images
+        - task:
+            name: prepare-kyverno-ring-via-github
           as: promote
           vars:
-            - name: srcPath
-              value: ${{ vars.srcPath }}
+            - name: targetRing
+              value: ${{ vars.targetRing }}
+            - name: imageTag
+              value: ${{ quote(imageFrom('quay.io/konflux-ci/kyverno/kyverno').Tag) }}
             - name: chartVersion
-              value: ${{ outputs['resolve-release::result'].chartVersion }}
+              value: ${{ outputs['resolve-release::result']?.chartVersion ?? '' }}
             - name: appVersion
-              value: ${{ outputs['resolve-release::result'].appVersion }}
+              value: ${{ outputs['resolve-release::result']?.appVersion ?? '' }}
             - name: sourceRevision
-              value: ${{ outputs['resolve-release::result'].sourceRevision }}
+              value: ${{ quote(outputs['resolve-release::result']?.sourceRevision ?? '') }}
+            - name: imagesReady
+              value: ${{ outputs['images::result']?.ready ?? '' }}
+            - name: writeRemote
+              value: 'yes'
+        - uses: git-clone
+          as: clone
+          if: >-
+            ${{ outputs['promote::result']?.prepared == 'yes' &&
+            outputs['promote::result'].signedBranch != '' && outputs['promote::result'].signedCommit != '' }}
+          config:
+            repoURL: ${{ vars.repoURL }}
+            checkout:
+              - commit: ${{ quote(outputs['promote::result'].signedCommit) }}
+                path: ${{ vars.srcPath }}
         - task:
             name: publish-promotion-pr
           as: publish
@@ -67,14 +79,17 @@ spec:
               value: ${{ vars.targetRing }}
             - name: prSummary
               value: ${{ outputs['promote::result']?.prSummary ?? '' }}
-            - name: prChanges
-              value: ${{ outputs['promote::result']?.prChanges ?? [] }}
-            - name: prCompareURL
-              value: ${{ outputs['promote::result']?.prCompareURL ?? '' }}
             - name: prepared
               value: ${{ outputs['promote::result']?.prepared ?? '' }}
             - name: baseCommitSHA
-              value: ${{ outputs['clone'].commits[vars.srcPath] }}
+              value: ${{ quote(outputs['promote::result']?.baseCommitSHA ?? '') }}
+            - name: preparationNoOp
+              value: >-
+                ${{ outputs['promote::result']?.noOp == true ? 'yes' : 'no' }}
+            - name: preSignedCommitSHA
+              value: ${{ quote(outputs['promote::result']?.signedCommit ?? '') }}
+            - name: preSignedCheckoutSHA
+              value: ${{ quote((outputs['clone']?.commits ?? {})[vars.srcPath] ?? '') }}
             - name: mergeMode
               value: ${{ vars.mergeMode }}
             - name: skipProwChecks
@@ -102,7 +117,7 @@ spec:
             - name: skipProwChecks
               value: ${{ quote(vars.skipProwChecks) }}
             - name: requiredProwChecks
-              value: ${{ vars.requiredProwChecks }}
+              value: ${{ vars.requiredProwChecks ?? [] }}
         - task:
             name: merge-promotion-pr
           as: merge

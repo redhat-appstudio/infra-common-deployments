@@ -3,8 +3,7 @@ kind: Kustomization
 resources:
   - remote-promotion-pt.yaml
   - resolve-release-pair-pt.yaml
-  - ring-0-pt.yaml
-  - ring-1-pt.yaml
   - ring-2-pt.yaml
   - ring-3-pt.yaml
   - ring-4-pt.yaml
+  - verify-companion-images-pt.yaml

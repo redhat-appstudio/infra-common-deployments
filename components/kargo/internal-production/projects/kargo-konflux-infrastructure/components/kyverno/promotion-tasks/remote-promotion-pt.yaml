@@ -4,11 +4,15 @@ metadata:
   name: prepare-kyverno-ring-via-github
 spec:
   vars:
-    - name: srcPath
-      value: ./src
     - name: targetRing
     - name: imageTag
     - name: chartVersion
+    - name: appVersion
+      value: ${{ '' }}
+    - name: sourceRevision
+      value: ${{ '' }}
+    - name: imagesReady
+      value: 'no'
     - name: writeRemote
       value: 'no'
     - name: scratchBranch
@@ -20,9 +24,12 @@ spec:
         ${{ !(vars.targetRing matches '^ring-[0-4]$') ||
         !(vars.imageTag matches '^[0-9a-f]{40}$') ||
         !(vars.chartVersion matches '^3[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$') ||
-        vars.writeRemote not in ['yes', 'no'] }}
+        vars.writeRemote not in ['yes', 'no'] ||
+        (vars.writeRemote == 'yes' && (vars.imagesReady != 'yes' ||
+          !(vars.appVersion matches '^v[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$') ||
+          !(vars.sourceRevision matches '^[0-9a-f]{40}$'))) }}
       config:
-        message: Supply the target ring and validated Kyverno image SHA and chart version.
+        message: Supply the target ring and release pair. Remote writes require the validated source revision and all companion images.
     - uses: http
       as: resolve-base
       config:
@@ -152,10 +159,18 @@ spec:
         message: >-
           Kyverno ${{ vars.targetRing }} has no valid overlays or an unsupported layout.
           ${{ join(map(filter(task.outputs['plan'].overlays, {.error != ''}), {.name + ': ' + .error}), '; ') }}
+    - uses: fail
+      as: check-readiness-capacity
+      if: >-
+        ${{ status('validate-plan') == 'Skipped' && status('plan') == 'Succeeded' &&
+        vars.writeRemote == 'yes' && vars.targetRing == 'ring-1' &&
+        len(filter(task.outputs['plan'].overlays, {! .placeholder})) > 15 }}
+      config:
+        message: Ring 1 has more than 15 Kyverno targets. Expand Argo CD readiness capacity before publishing this ring.
     - uses: http
       as: inspect-branch
       if: >-
-        ${{ status('plan') == 'Succeeded' && status('validate-plan') == 'Skipped' &&
+        ${{ status('plan') == 'Succeeded' && status('validate-plan') == 'Skipped' && status('check-readiness-capacity') == 'Skipped' &&
         vars.writeRemote == 'yes' && any(task.outputs['plan'].overlays, {len(.additions) > 0}) }}
       config:
         url: https://api.github.com/repos/redhat-appstudio/infra-deployments/git/ref/heads/${{ vars.scratchBranch }}
@@ -197,7 +212,7 @@ spec:
         headers: *githubHeaders
         body: >-
           ${{ asJSON({
-            query: 'mutation($input:CreateCommitOnBranchInput!) { createCommitOnBranch(input:$input) { commit { oid signature { isValid wasSignedByGitHub } parents(first:2) { nodes { oid } } } } }',
+            query: 'mutation($input:CreateCommitOnBranchInput!) { createCommitOnBranch(input:$input) { ref { name } commit { oid signature { isValid wasSignedByGitHub } parents(first:2) { nodes { oid } } } } }',
             variables: {input: {
               branch: {repositoryNameWithOwner: 'redhat-appstudio/infra-deployments', branchName: vars.scratchBranch},
               expectedHeadOid: task.outputs['resolve-base'].sha,
@@ -208,6 +223,7 @@ spec:
         successExpression: >-
           let commit = response.body?.data?.createCommitOnBranch?.commit;
           response.status == 200 && len(response.body.errors ?? []) == 0 &&
+          response.body.data?.createCommitOnBranch?.ref?.name == ${{ quote(vars.scratchBranch) }} &&
           (commit?.oid ?? '') matches '^[0-9a-f]{40}$' &&
           commit.signature?.isValid == true && commit.signature?.wasSignedByGitHub == true &&
           len(commit.parents?.nodes ?? []) == 1 && commit.parents.nodes[0].oid == ${{ quote(task.outputs['resolve-base'].sha) }}
@@ -215,6 +231,7 @@ spec:
           let commit = response.body?.data?.createCommitOnBranch?.commit;
           response.status in [400, 401, 403, 404, 409, 422] ||
           (response.status == 200 && (len(response.body.errors ?? []) > 0 ||
+          response.body.data?.createCommitOnBranch?.ref?.name != ${{ quote(vars.scratchBranch) }} ||
           !((commit?.oid ?? '') matches '^[0-9a-f]{40}$') ||
           commit?.signature?.isValid != true || commit?.signature?.wasSignedByGitHub != true ||
           len(commit?.parents?.nodes ?? []) != 1 || commit.parents.nodes[0].oid != ${{ quote(task.outputs['resolve-base'].sha) }}))
@@ -224,27 +241,25 @@ spec:
         outputs:
           - name: sha
             fromExpression: response.body.data.createCommitOnBranch.commit.oid
-    - uses: git-clone
-      as: clone-result
-      if: ${{ status('commit') == 'Succeeded' }}
-      config:
-        repoURL: https://github.com/redhat-appstudio/infra-deployments.git
-        checkout:
-          - path: ${{ vars.srcPath }}
-            commit: ${{ task.outputs['commit'].sha }}
+          - name: branch
+            fromExpression: response.body.data.createCommitOnBranch.ref.name
     - uses: compose-output
       as: result
       if: >-
         ${{ status('plan') == 'Succeeded' &&
-        status('validate-plan') == 'Skipped' &&
+        status('validate-plan') == 'Skipped' && status('check-readiness-capacity') == 'Skipped' &&
         (vars.writeRemote == 'no' || len(flatten(map(task.outputs['plan'].overlays, {.additions}))) == 0 ||
-        (status('clone-result') == 'Succeeded' &&
-        task.outputs['clone-result'].commits[vars.srcPath] == task.outputs['commit'].sha)) }}
+        status('commit') == 'Succeeded') }}
       config:
         baseCommitSHA: ${{ task.outputs['resolve-base'].sha }}
         prepared: >-
-          ${{ status('clone-result') == 'Succeeded' ? 'yes' : 'no' }}
+          ${{ vars.writeRemote == 'yes' ? 'yes' : 'no' }}
         noOp: ${{ len(flatten(map(task.outputs['plan'].overlays, {.additions}))) == 0 }}
         signedCommit: ${{ task.outputs['commit']?.sha ?? '' }}
+        signedBranch: ${{ task.outputs['commit']?.branch ?? '' }}
         targets: ${{ map(filter(task.outputs['plan'].overlays, {! .placeholder}), {.name}) }}
         changedFiles: ${{ len(flatten(map(task.outputs['plan'].overlays, {.additions}))) }}
+        prSummary: >-
+          Update Kyverno in ${{ vars.targetRing }} to ${{ vars.imageTag }}.
+          Validated chart ${{ vars.chartVersion }} / app ${{ vars.appVersion }} from ${{ vars.sourceRevision }}.
+          Overlays ${{ join(map(filter(task.outputs['plan'].overlays, {! .placeholder}), {.name}), ', ') }}.
