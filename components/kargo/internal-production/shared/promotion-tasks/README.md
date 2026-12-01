@@ -173,10 +173,7 @@ Every task publishes its completion fields in a step named `result`.
 Keep these rules when extending or generating configuration:
 
 - Success flags use the string `"yes"`. No-op uses `"yes"` or `"no"`; merge mode uses `auto` or `manual`.
-- Pass the original deployment base as `baseCommitSHA`. For worktree edits, this is the initial clone's commit.
-  For API-prepared commits, pass the pinned parent as `baseCommitSHA`, the signed result as `preSignedCommitSHA`,
-  and the Stage's exact checkout result as `preSignedCheckoutSHA`. A validated plan with zero changes can set
-  `preparationNoOp: 'yes'` and omit both signed SHAs. Pass the published head to CI and the checked SHA to merge.
+- Pass the clone's commit as publication's `baseCommitSHA`; pass the published head to CI and the checked SHA to merge.
 - Inside a task, use `status('local-step')` and `task.outputs['local-step']`.
 - Across tasks, use `outputs['task-alias::result']?.field ?? ''`. Cross-task `status()` lookups do not work.
 - Missing success outputs must fail the next task's validation. A failed task is never a no-op.
