@@ -64,19 +64,8 @@ E2E_RUNS=/apis/tekton.dev/v1/namespaces/konflux-conformance-tests/pipelineruns
 
 ### Find suite runs and failed on-push runs
 
-From this README's directory, run the [debug script](debug-conformance.sh).
-Replace `7` with the number of days you want to check.
-
-```bash
-bash debug-conformance.sh 7
-```
-
-It lists suite runs and failed on-push builds, including their UTC creation
-time, name, status, and reason. It checks all archive pages and counts a build
-as failed when its Tekton `Succeeded` condition is `False`.
-
-For a quick look without the script, these commands list the first page of
-suite and on-push runs, including successful runs.
+List the first page of suite runs and on-push builds, including successful
+runs.
 
 ```bash
 archive "$SUITE_RUNS?limit=50" |
@@ -87,9 +76,20 @@ archive "$E2E_RUNS?limit=50" |
   jq -r '.items[].metadata.name | select(contains("-on-push-"))'
 ```
 
+For a date-filtered report, run the [debug script](debug-conformance.sh) from
+this README's directory. Replace `7` with the number of days to check.
+
+```bash
+bash debug-conformance.sh 7
+```
+
+The script checks all archive pages and lists suite runs of any status plus
+on-push builds whose Tekton `Succeeded` condition is `False`. It shows each
+run's UTC creation time, name, status, and reason.
+
 ### Read a PipelineRun's logs
 
-Copy a name from the report. Use `SUITE_RUNS` for a full-suite execution
+Copy a name from the list or report. Use `SUITE_RUNS` for a full-suite execution
 and `E2E_RUNS` for a build or integration run.
 
 ```bash
