@@ -1,0 +1,27 @@
+---
+# fleet-reports GitLab token (fleet-health-agent). The harness mounts the Secret
+# as spre-agent-gitlab and reads the key "token".
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: spre-agent-gitlab
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  data:
+    - secretKey: token
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        key: staging/spre/fleet-reports-token
+        metadataPolicy: None
+        property: GITLAB_TOKEN
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: appsre-stonesoup-vault
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: spre-agent-gitlab

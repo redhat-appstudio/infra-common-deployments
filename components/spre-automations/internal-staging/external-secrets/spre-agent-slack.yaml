@@ -1,6 +1,6 @@
 ---
-# Incoming Slack webhook for the agent reports. The harness mounts the Secret as
-# spre-agent-slack and reads the key "webhook-url".
+# Slack webhook URL for the agent reports (placeholder workflow until SPRE-6651).
+# The harness mounts the Secret as spre-agent-slack and reads the key "webhook-url".
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret
 metadata:
