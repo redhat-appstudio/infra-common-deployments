@@ -1,5 +1,8 @@
 # Notification Controller promotions
 
+Notification Controller belongs to the `kargo-prodsec-spog` project. The
+`prodsec-spog` group can promote components in this project.
+
 The unchanged image Warehouse selects 40-character SHA tags from
 `quay.io/konflux-ci/notification-service`. Ring 0 remains a compose-output
 passthrough: it does not deploy or run CI.
@@ -37,13 +40,14 @@ for branch ownership, merge and CI limitations.
 
 | Ring | Targets | Required soak in previous ring |
 |---|---|---|
-| 2 | `kflux-lw-p01`, `kflux-fedora-01`, `kflux-ocp-p01`, `kflux-osp-p01`, `kflux-prd-rh03`, `kflux-rhel-p01`, `stone-prod-p01` | 48h |
-| 3 | `stone-prd-rh01`, `stone-prod-p02` | 48h |
-| 4 | `kflux-prd-rh02` | 72h |
+| 2 | `kflux-lw-p01`, `kflux-fedora-01`, `kflux-ocp-p01`, `kflux-osp-p01`, `kflux-prd-rh03`, `kflux-rhel-p01`, `stone-prod-p01` | 24h |
+| 3 | `stone-prd-rh01`, `stone-prod-p02` | 24h |
+| 4 | `kflux-prd-rh02` | 24h |
 
-These gates follow the existing Vanguard proxy stages. Freight must satisfy Kargo's
-soak eligibility in the previous Stage; time since image publication alone does
-not qualify it. Frequent replacement of current Freight can delay eligibility.
+Rings 2–4 each require 24 hours in the previous Stage. Ring 0 is a
+passthrough, so Ring 1 can start without a soak. Kargo also requires upstream
+verification. Time since image publication alone does not qualify, and replacing
+the current Freight can delay eligibility.
 
 Production stages use the production shard and Argo CD reader token. Automatic
 promotion opens proposals; a reviewer must merge each production PR. Argo CD
@@ -55,3 +59,11 @@ The preparation task updates only the image tag and matching remote manifest
 ref. SNS secrets, region/filter patches and production memory settings remain
 ring-specific. The Warehouse continues to track only the image: local configuration
 changes in infra-deployments are not independently discovered as Freight.
+
+## Project cutover
+
+Kargo Stage history and soak progress are scoped to the project. They do not
+carry over from `kargo-konflux-vanguard`. The new Warehouse creates Freight in
+`kargo-prodsec-spog`, and the new Stages establish their own history. Before
+syncing the move, check for an active promotion or open Notification Controller
+PR under the old project branch so that two PRs cannot update the same ring.

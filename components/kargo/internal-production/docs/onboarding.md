@@ -77,7 +77,7 @@ production workflow. Use a live implementation with the same source model.
 
 | Source model or requirement | Implementation |
 |---|---|
-| Image SHA and matching remote manifests | [Notification Controller](../projects/kargo-konflux-vanguard/components/notification-controller/) |
+| Image SHA and matching remote manifests | [Notification Controller](../projects/kargo-prodsec-spog/components/notification-controller/) |
 | Git base plus chart | [Artifact Registry Proxy](../projects/kargo-konflux-vanguard/components/artifact-registry-proxy/) |
 | Immutable public Git base plus private configuration ref | [Repository Validator](../projects/kargo-konflux-infrastructure/components/repository-validator/) |
 | Controller image plus companion-image availability check | [Multi-platform Controller](../projects/kargo-konflux-infrastructure/components/multi-platform-controller/) |

@@ -10,7 +10,6 @@ resources:
   - components/container-image-proxy
   - components/crossplane-config
   - components/crossplane-control-plane
-  - components/notification-controller
   - components/project-controller
   - components/smee-client
   - components/trust-manager
