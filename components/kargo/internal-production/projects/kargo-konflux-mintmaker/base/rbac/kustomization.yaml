@@ -7,6 +7,7 @@ resources:
   - argocd-app-reader.yaml
   - kargo-konflux-mintmaker-promoter-sa.yaml
   - kargo-konflux-mintmaker-promoter-rb.yaml
+  - kargo-promotion-patcher.yaml
   - kargo-promoter-extras-role.yaml
   - kargo-manager-promoter-extras-rb.yaml
   - kargo-manager-promoter-rb.yaml
