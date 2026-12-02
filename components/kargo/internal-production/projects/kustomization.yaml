@@ -10,6 +10,9 @@ resources:
   - kargo-production-playground
   - kargo-konflux-pulp
   - kargo-konflux-mintmaker
+  - kargo-konflux-kite
+  - kargo-konflux-integration
+  - kargo-release-common
   - retained-project-namespaces.yaml
 
 commonAnnotations:

@@ -64,9 +64,10 @@ spec:
             - name: repository
               value: konflux-ci/mintmaker
             - name: previousSHA
-              value: ${{ quote(outputs['promote::result'].previousControllerSHA) }}
+              value: ${{ quote(outputs['promote::result']?.previousControllerSHA ?? '') }}
             - name: proposedSHA
-              value: ${{ quote(imageFrom('quay.io/konflux-ci/mintmaker').Tag) }}
+              value: >-
+                ${{ quote(outputs['promote::result']?.prepared == 'yes' ? (imageFrom('quay.io/konflux-ci/mintmaker')?.Tag ?? '') : '') }}
         - task:
             name: github-commit-changelog
           as: renovate-changelog
@@ -74,9 +75,10 @@ spec:
             - name: repository
               value: konflux-ci/mintmaker-renovate-image
             - name: previousSHA
-              value: ${{ quote(outputs['promote::result'].previousRenovateSHA) }}
+              value: ${{ quote(outputs['promote::result']?.previousRenovateSHA ?? '') }}
             - name: proposedSHA
-              value: ${{ quote(imageFrom('quay.io/konflux-ci/mintmaker-renovate-image').Tag) }}
+              value: >-
+                ${{ quote(outputs['promote::result']?.prepared == 'yes' ? (imageFrom('quay.io/konflux-ci/mintmaker-renovate-image')?.Tag ?? '') : '') }}
         - task:
             name: github-commit-changelog
           as: scheduler-changelog
@@ -84,9 +86,10 @@ spec:
             - name: repository
               value: konflux-ci/mintmaker-schedule-calculator
             - name: previousSHA
-              value: ${{ quote(outputs['promote::result'].previousSchedulerSHA) }}
+              value: ${{ quote(outputs['promote::result']?.previousSchedulerSHA ?? '') }}
             - name: proposedSHA
-              value: ${{ quote(imageFrom('quay.io/konflux-ci/mintmaker-schedule-calculator').Tag) }}
+              value: >-
+                ${{ quote(outputs['promote::result']?.prepared == 'yes' ? (imageFrom('quay.io/konflux-ci/mintmaker-schedule-calculator')?.Tag ?? '') : '') }}
         - task:
             name: publish-promotion-pr
           as: publish

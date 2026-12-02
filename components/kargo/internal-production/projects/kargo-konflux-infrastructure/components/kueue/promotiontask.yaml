@@ -21,7 +21,8 @@ spec:
         ${{ ctx.targetFreight.origin.name != 'kueue' || vars.component != ctx.targetFreight.origin.name
         || vars.targetRing not in ['ring-0', 'ring-1', 'ring-2', 'ring-3', 'ring-4']
         || !(commitFrom(vars.repoURL).ID matches '^[0-9a-f]{40}$')
-        || !(imageFrom(vars.imageRepoURL).Tag matches '^[0-9a-f]{40}$' || imageFrom(vars.imageRepoURL).Tag matches '^v\\d+\\.\\d+\\.\\d+$')) }}
+        || !(imageFrom(vars.imageRepoURL).Tag matches '^[0-9a-f]{40}$'
+        || imageFrom(vars.imageRepoURL).Tag matches '^v[0-9]+[.][0-9]+[.][0-9]+$') }}
       config:
         message: Expected kueue Freight with a Git commit and a SHA or version-tagged image, targeting Ring 0-4.
     - uses: yaml-parse
@@ -38,7 +39,8 @@ spec:
       as: validate-layout
       if: >-
         ${{ status('read-previous') == 'Succeeded' && (len(task.outputs['read-previous'].images) != 1
-        || len(filter(task.outputs['read-previous'].resources, {# startsWith('${{ vars.externalRepoURL }}') || # startsWith('https://github.com/konflux-ci/tekton-kueue/config/default')})) != 1) }}
+        || len(filter(task.outputs['read-previous'].resources, {# startsWith vars.externalRepoURL
+        || # startsWith 'https://github.com/konflux-ci/tekton-kueue/config/default'})) != 1) }}
       config:
         message: Expected one tekton-kueue image and one external repo reference in the ring Kustomization.
     - uses: delete
@@ -58,7 +60,7 @@ spec:
       config:
         path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/tekton-kueue
         images:
-          - image: "konflux-ci/tekton-kueue"
+          - image: "ghcr.io/tektoncd/tekton-kueue"
             newName: ${{ vars.imageRepoURL }}
             tag: ${{ imageFrom(vars.imageRepoURL).Tag }}
     - uses: yaml-parse
@@ -100,6 +102,7 @@ spec:
             path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/tekton-kueue/kustomization.yaml
           - kind: Manifest ref
             previous: >-
-              ${{ quote(find(task.outputs['read-previous'].resources, {# startsWith('${{ vars.externalRepoURL }}') || # startsWith('https://github.com/konflux-ci/tekton-kueue/config/default')})) }}
+              ${{ quote(find(task.outputs['read-previous'].resources, {# startsWith vars.externalRepoURL
+              || # startsWith 'https://github.com/konflux-ci/tekton-kueue/config/default'})) }}
             proposed: "${{ vars.externalRepoURL }}?ref=${{ imageFrom(vars.imageRepoURL).Tag }}"
             path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/tekton-kueue/kustomization.yaml

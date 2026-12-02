@@ -1,9 +1,6 @@
 ---
 # wait-for-ci
 #
-# Only applies to components using Ring Deployments via the
-# redhat-appstudio/infra-deployments repository.
-#
 # Polls the GitHub API until all CI checks pass for a given commit.
 # Used during Kargo promotions to gate ring advancement on green CI.
 #
@@ -11,8 +8,8 @@
 #   1. GitHub Check Runs (Actions workflows) — polls /check-runs endpoint
 #   2. Prow status checks — polls /status endpoint (skippable via vars)
 #
-# Both phases retry for up to 2h30m, polling every 30s.
-# Authentication uses the shared konflux-kargo-git-operations secret (GitHub PAT).
+# Check runs retry for up to 2h30m; Prow retries for up to 2h40m. Both poll every 30s.
+# Authentication uses repoCredentials() for the configured GitHub repository.
 #
 # Vars:
 #   commitSHA (required)       — git commit to check
@@ -21,9 +18,9 @@
 #   repoName                   — GitHub repo (default: infra-deployments)
 #   requiredCheckRuns          — regex filter for check-run names (default: .*)
 #   excludedCheckRuns          — regex of check-run names to ignore even if they
-#                                match requiredCheckRuns (default: fullsend's
-#                                dispatch/* and stop-fix jobs — not a real CI
-#                                signal, but can go non-success and block promotion)
+#                                match requiredCheckRuns (default: Fullsend's
+#                                dispatch/* and stop-fix jobs, plus codecov/*
+#                                coverage checks, which can remain pending)
 #   requiredProwChecks         — regex filter for prow context names (default: .*)
 #   skipProwChecks             — set "true" to skip prow phase entirely
 apiVersion: kargo.akuity.io/v1alpha1
@@ -41,7 +38,7 @@ spec:
     - name: requiredCheckRuns
       value: ".*"
     - name: excludedCheckRuns
-      value: "^(dispatch / .*|stop-fix)$"
+      value: "^(dispatch / .*|stop-fix|codecov/.*)$"
     - name: requiredProwChecks
       value: ".*"
     - name: skipProwChecks
@@ -58,7 +55,7 @@ spec:
         url: https://api.github.com/repos/${{ vars.repoOwner }}/${{ vars.repoName }}/commits/${{ vars.commitSHA }}/check-runs
         headers:
           - name: Authorization
-            value: Bearer ${{ sharedSecret('konflux-kargo-git-operations').github_pat }}
+            value: Bearer ${{ repoCredentials('https://github.com/' + vars.repoOwner + '/' + vars.repoName + '.git', 'git').Password }}
           - name: Accept
             value: application/vnd.github+json
         successExpression: |
@@ -77,13 +74,13 @@ spec:
       as: wait-for-prow-checks
       if: ${{ vars.skipProwChecks != 'true' && vars.promotionAsNoOp != 'yes' }}
       retry:
-        timeout: 2h30m
+        timeout: 2h40m
       config:
         method: GET
         url: https://api.github.com/repos/${{ vars.repoOwner }}/${{ vars.repoName }}/commits/${{ vars.commitSHA }}/status
         headers:
           - name: Authorization
-            value: Bearer ${{ sharedSecret('konflux-kargo-git-operations').github_pat }}
+            value: Bearer ${{ repoCredentials('https://github.com/' + vars.repoOwner + '/' + vars.repoName + '.git', 'git').Password }}
           - name: Accept
             value: application/vnd.github+json
         successExpression: |
@@ -91,10 +88,10 @@ spec:
           len(filter(response.body.statuses, {.context != 'tide' && (.context matches '${{ vars.requiredProwChecks }}')})) > 0 &&
           all(filter(response.body.statuses, {.context != 'tide' && (.context matches '${{ vars.requiredProwChecks }}')}), {.state == 'success'})
         failureExpression: |
-          response.status in [401, 403, 404] ||
-          (response.status == 200 &&
-          len(filter(response.body.statuses, {.context != 'tide' && (.context matches '${{ vars.requiredProwChecks }}')})) > 0 &&
-          any(filter(response.body.statuses, {.context != 'tide' && (.context matches '${{ vars.requiredProwChecks }}')}), {.state in ['failure', 'error']}))
+          response.status in [401, 403, 404] || (response.status == 200 && len(filter(filter(response.body.statuses, {.context != 'tide' && (.context matches '${{ vars.requiredProwChecks }}')}), {.state in ['failure', 'error']})) > 0)
+        errorExpression: |
+          response.status != 200 ? 'GitHub status API: HTTP ' + string(response.status) :
+          'Failed Prow checks: ' + join(map(filter(filter(response.body.statuses, {.context != 'tide' && (.context matches '${{ vars.requiredProwChecks }}')}), {.state in ['failure', 'error']}), {.context + '=' + .state}), ', ')
         timeout: 30s
     # Emit a result output only when all checks pass. Top-level steps can
     # check outputs['github-ci-gate::result']?.passed == 'yes' to guard

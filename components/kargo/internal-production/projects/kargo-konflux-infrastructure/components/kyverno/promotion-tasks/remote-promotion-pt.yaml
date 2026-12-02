@@ -1,0 +1,265 @@
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: prepare-kyverno-ring-via-github
+spec:
+  vars:
+    - name: targetRing
+    - name: imageTag
+    - name: chartVersion
+    - name: appVersion
+      value: ${{ '' }}
+    - name: sourceRevision
+      value: ${{ '' }}
+    - name: imagesReady
+      value: 'no'
+    - name: writeRemote
+      value: 'no'
+    - name: scratchBranch
+      value: kargo/signing/${{ ctx.project }}/${{ ctx.promotion }}/kyverno
+  steps:
+    - uses: fail
+      as: validate-input
+      if: >-
+        ${{ !(vars.targetRing matches '^ring-[0-4]$') ||
+        !(vars.imageTag matches '^[0-9a-f]{40}$') ||
+        !(vars.chartVersion matches '^3[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$') ||
+        vars.writeRemote not in ['yes', 'no'] ||
+        (vars.writeRemote == 'yes' && (vars.imagesReady != 'yes' ||
+          !(vars.appVersion matches '^v[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$') ||
+          !(vars.sourceRevision matches '^[0-9a-f]{40}$'))) }}
+      config:
+        message: Supply the target ring and release pair. Remote writes require the validated source revision and all companion images.
+    - uses: http
+      as: resolve-base
+      config:
+        url: https://api.github.com/repos/redhat-appstudio/infra-deployments/git/ref/heads/main
+        headers: &githubHeaders
+          - name: Authorization
+            value: Bearer ${{ repoCredentials('https://github.com/redhat-appstudio/infra-deployments.git', 'git').Password }}
+          - name: Accept
+            value: application/vnd.github+json
+          - name: Content-Type
+            value: application/json
+        successExpression: response.status == 200 && response.body.object.sha matches '^[0-9a-f]{40}$'
+        failureExpression: response.status in [400, 401, 403, 404] || response.status == 200 && !(response.body.object.sha matches '^[0-9a-f]{40}$')
+        outputs:
+          - name: sha
+            fromExpression: response.body.object.sha
+    - uses: http
+      as: discover
+      config:
+        method: POST
+        url: https://api.github.com/graphql
+        headers: *githubHeaders
+        body: >-
+          ${{ asJSON({
+            query: 'query($expression:String!) { repository(owner:"redhat-appstudio",name:"infra-deployments") { object(expression:$expression) { __typename ... on Tree { entries { name mode object { __typename ... on Tree { entries { name mode object { __typename ... on Blob { isBinary isTruncated text } } } } } } } } } }',
+            variables: {expression: task.outputs['resolve-base'].sha + ':components/kyverno/rings/' + vars.targetRing}
+          }) }}
+        successExpression: >-
+          response.status == 200 && len(response.body.errors ?? []) == 0 &&
+          response.body.data?.repository?.object?.__typename == 'Tree'
+        failureExpression: >-
+          response.status in [400, 401, 403, 404, 422] ||
+          (response.status == 200 && (len(response.body.errors ?? []) > 0 ||
+          response.body.data?.repository?.object?.__typename != 'Tree'))
+        errorExpression: >-
+          'Cannot read the pinned Kyverno ring tree. HTTP ' + string(response.status)
+        outputs:
+          - name: overlays
+            fromExpression: |
+              map(filter(response.body.data.repository.object.entries, {
+                .object?.__typename == 'Tree' &&
+                (${{ quote(vars.targetRing) }} == 'ring-0' ? .name == 'base' : .name != 'base')
+              }), {
+                {name: .name, files: filter(.object.entries, {.name in ['kustomization.yaml', 'kyverno-helm-generator.yaml']})}
+              })
+    - uses: compose-output
+      as: plan
+      config:
+        overlays: |-
+          ${{ map(task.outputs['discover'].overlays, {
+            let cluster = .name;
+            let files = .files;
+            let ks = filter(files, {.name == 'kustomization.yaml'});
+            let helm = filter(files, {.name == 'kyverno-helm-generator.yaml'});
+            let root = 'components/kyverno/rings/' + vars.targetRing + '/' + cluster + '/';
+            let unsafe = any(files, {
+              .mode != 33188 || .object?.__typename != 'Blob' ||
+              .object?.isBinary != false || .object?.isTruncated != false || (.object?.text ?? '') == ''
+            });
+            if !(cluster matches '^[a-z0-9]([a-z0-9-]*[a-z0-9])?$') || unsafe ||
+              len(ks) != 1 || len(helm) > 1 {
+              {name: cluster, error: 'missing or unsupported files', placeholder: false, additions: []}
+            } else {
+              let kText = ks[0].object.text;
+              let lines = split(kText, '\n');
+              let meaningful = filter(lines, {trim(#) != '' && !(trim(#) startsWith '#')});
+              if len(helm) == 0 {
+                let empty = vars.targetRing != 'ring-0' && 'resources: []' in meaningful &&
+                  all(meaningful, {# matches '^(apiVersion: kustomize[.]config[.]k8s[.]io/v1beta1|kind: Kustomization|resources: [[]])$'});
+                {name: cluster, error: empty ? '' : 'missing Helm generator', placeholder: empty, additions: []}
+              } else {
+                let hText = helm[0].object.text;
+                let hLines = split(hText, '\n');
+                let versions = filter(hLines, {# startsWith 'version:'});
+                let headers = filter(0..(len(lines)-1), {lines[#] == 'images:'});
+                let tail = len(headers) == 1 ? lines[headers[0]+1:] : [];
+                let next = findIndex(tail, {# matches '^[a-zA-Z][a-zA-Z0-9_-]*:'});
+                let block = next >= 0 ? tail[:next] : tail;
+                let indexes = len(block) > 0 ? filter(0..(len(block)-1), {
+                  trim(block[#]) != '' && !(trim(block[#]) startsWith '#')
+                }) : [];
+                let names = {'kyverno': 'kyverno', 'kyvernopre': 'kyverno-init', 'background-controller': 'kyverno-background',
+                  'cleanup-controller': 'kyverno-cleanup', 'kyverno-cli': 'kyverno-cli'};
+                let upstream = '- name: reg.kyverno.io/kyverno/';
+                let registry = 'newName: quay.io/konflux-ci/kyverno/';
+                let valid = 'kind: Kustomization' in meaningful && len(headers) == 1 && len(indexes) == 15 &&
+                  'kind: HelmChartInflationGenerator' in hLines && 'name: kyverno' in hLines &&
+                  len(versions) == 1 && versions[0] matches '^version: 3[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$';
+                let groups = valid ? map(0..4, {
+                  let offset = # * 3;
+                  let nameLine = block[indexes[offset]];
+                  let indent = split(nameLine, '-', 2)[0];
+                  let name = trimPrefix(trim(nameLine), upstream);
+                  let repo = block[indexes[offset+1]];
+                  let tag = block[indexes[offset+2]];
+                  {name: name, tagIndex: indexes[offset+2],
+                    valid: indent matches '^ *$' && trim(nameLine) == upstream + name && name in keys(names) &&
+                      repo == indent + '  ' + registry + names[name] &&
+                      tag matches ('^' + indent + '  newTag: ([0-9a-f]{40}|"[0-9a-f]{40}")$')}
+                }) : [];
+                if !valid || !all(groups, {.valid}) || len(uniq(map(groups, {.name}))) != 5 {
+                  {name: cluster, error: 'unexpected image or Helm YAML layout', placeholder: false, additions: []}
+                } else {
+                  let tagIndexes = map(groups, {.tagIndex + headers[0] + 1});
+                  let tag = vars.imageTag matches '^[0-9]+$' ? '"' + vars.imageTag + '"' : vars.imageTag;
+                  let kNew = join(map(0..(len(lines)-1), {
+                    let i = #;
+                    i in tagIndexes && trim(trimPrefix(trim(lines[i]), 'newTag: '), '"') != vars.imageTag
+                    ? split(lines[i], 'newTag:', 2)[0] + 'newTag: ' + tag : lines[i]
+                  }), '\n');
+                  let hNew = join(map(hLines, {# startsWith 'version:' ? 'version: ' + vars.chartVersion : #}), '\n');
+                  {name: cluster, error: '', placeholder: false, additions: concat(
+                    kNew == kText ? [] : [{path: root + 'kustomization.yaml', contents: toBase64(kNew)}],
+                    hNew == hText ? [] : [{path: root + 'kyverno-helm-generator.yaml', contents: toBase64(hNew)}]
+                  )}
+                }
+              }
+            }
+          }) }}
+    - uses: fail
+      as: validate-plan
+      if: >-
+        ${{ status('plan') == 'Succeeded' &&
+        (any(task.outputs['plan'].overlays, {.error != ''}) ||
+        !any(task.outputs['plan'].overlays, {! .placeholder})) }}
+      config:
+        message: >-
+          Kyverno ${{ vars.targetRing }} has no valid overlays or an unsupported layout.
+          ${{ join(map(filter(task.outputs['plan'].overlays, {.error != ''}), {.name + ': ' + .error}), '; ') }}
+    - uses: fail
+      as: check-readiness-capacity
+      if: >-
+        ${{ status('validate-plan') == 'Skipped' && status('plan') == 'Succeeded' &&
+        vars.writeRemote == 'yes' && vars.targetRing == 'ring-1' &&
+        len(filter(task.outputs['plan'].overlays, {! .placeholder})) > 15 }}
+      config:
+        message: Ring 1 has more than 15 Kyverno targets. Expand Argo CD readiness capacity before publishing this ring.
+    - uses: http
+      as: inspect-branch
+      if: >-
+        ${{ status('plan') == 'Succeeded' && status('validate-plan') == 'Skipped' && status('check-readiness-capacity') == 'Skipped' &&
+        vars.writeRemote == 'yes' && any(task.outputs['plan'].overlays, {len(.additions ?? []) > 0}) }}
+      config:
+        url: https://api.github.com/repos/redhat-appstudio/infra-deployments/git/ref/heads/${{ vars.scratchBranch }}
+        headers: *githubHeaders
+        successExpression: response.status == 404 || (response.status == 200 && response.body.object?.sha == ${{ quote(task.outputs['resolve-base'].sha) }})
+        failureExpression: >-
+          response.status in [400, 401, 403, 422] ||
+          (response.status == 200 && response.body.object?.sha != ${{ quote(task.outputs['resolve-base'].sha) }})
+        errorExpression: >-
+          response.status == 200 ? 'Scratch branch is no longer at the pinned base. Check the previous attempt before retrying.'
+          : 'Cannot inspect the scratch branch. HTTP ' + string(response.status)
+        outputs:
+          - name: missing
+            fromExpression: response.status == 404
+    - uses: http
+      as: create-branch
+      if: ${{ status('inspect-branch') == 'Succeeded' && task.outputs['inspect-branch'].missing }}
+      config:
+        method: POST
+        url: https://api.github.com/repos/redhat-appstudio/infra-deployments/git/refs
+        headers: *githubHeaders
+        body: >-
+          ${{ asJSON({ref: 'refs/heads/' + vars.scratchBranch, sha: task.outputs['resolve-base'].sha}) }}
+        successExpression: response.status == 201 && response.body.object?.sha == ${{ quote(task.outputs['resolve-base'].sha) }}
+        failureExpression: >-
+          response.status in [400, 401, 403, 404, 409, 422] ||
+          (response.status == 201 && response.body.object?.sha != ${{ quote(task.outputs['resolve-base'].sha) }})
+    - uses: http
+      as: commit
+      retry:
+        errorThreshold: 1
+      if: >-
+        ${{ status('inspect-branch') == 'Succeeded' &&
+        (!task.outputs['inspect-branch'].missing || status('create-branch') == 'Succeeded') }}
+      config:
+        method: POST
+        url: https://api.github.com/graphql
+        timeout: 30s
+        headers: *githubHeaders
+        # Kargo may omit empty overlay additions when persisting step outputs.
+        body: >-
+          ${{ asJSON({
+            query: 'mutation($input:CreateCommitOnBranchInput!) { createCommitOnBranch(input:$input) { ref { name } commit { oid parents(first:2) { nodes { oid } } } } }',
+            variables: {input: {
+              branch: {repositoryNameWithOwner: 'redhat-appstudio/infra-deployments', branchName: vars.scratchBranch},
+              expectedHeadOid: task.outputs['resolve-base'].sha,
+              message: {headline: 'chore(kyverno): promote to ' + vars.targetRing},
+              fileChanges: {additions: flatten(map(task.outputs['plan'].overlays, {.additions ?? []}))}
+            } }
+          }) }}
+        successExpression: >-
+          let commit = response.body?.data?.createCommitOnBranch?.commit;
+          response.status == 200 && len(response.body.errors ?? []) == 0 &&
+          response.body.data?.createCommitOnBranch?.ref?.name == ${{ quote(vars.scratchBranch) }} &&
+          (commit?.oid ?? '') matches '^[0-9a-f]{40}$' &&
+          len(commit.parents?.nodes ?? []) == 1 && commit.parents.nodes[0].oid == ${{ quote(task.outputs['resolve-base'].sha) }}
+        failureExpression: >-
+          let commit = response.body?.data?.createCommitOnBranch?.commit;
+          response.status in [400, 401, 403, 404, 409, 422] ||
+          (response.status == 200 && (len(response.body.errors ?? []) > 0 ||
+          response.body.data?.createCommitOnBranch?.ref?.name != ${{ quote(vars.scratchBranch) }} ||
+          !((commit?.oid ?? '') matches '^[0-9a-f]{40}$') ||
+          len(commit?.parents?.nodes ?? []) != 1 || commit.parents.nodes[0].oid != ${{ quote(task.outputs['resolve-base'].sha) }}))
+        errorExpression: >-
+          response.status != 200 ? 'Could not create the Kyverno commit. HTTP ' + string(response.status) :
+          len(response.body?.errors ?? []) > 0 ? 'GitHub rejected the Kyverno commit: ' + (response.body.errors[0].message ?? 'unknown GraphQL error') :
+          'Could not confirm a Kyverno commit on the pinned base. Inspect the scratch branch before retrying.'
+        outputs:
+          - name: sha
+            fromExpression: response.body.data.createCommitOnBranch.commit.oid
+          - name: branch
+            fromExpression: response.body.data.createCommitOnBranch.ref.name
+    - uses: compose-output
+      as: result
+      if: >-
+        ${{ status('plan') == 'Succeeded' &&
+        status('validate-plan') == 'Skipped' && status('check-readiness-capacity') == 'Skipped' &&
+        (vars.writeRemote == 'no' || len(flatten(map(task.outputs['plan'].overlays, {.additions ?? []}))) == 0 ||
+        status('commit') == 'Succeeded') }}
+      config:
+        baseCommitSHA: ${{ task.outputs['resolve-base'].sha }}
+        prepared: >-
+          ${{ vars.writeRemote == 'yes' ? 'yes' : 'no' }}
+        noOp: ${{ len(flatten(map(task.outputs['plan'].overlays, {.additions ?? []}))) == 0 }}
+        signedCommit: ${{ task.outputs['commit']?.sha ?? '' }}
+        signedBranch: ${{ task.outputs['commit']?.branch ?? '' }}
+        targets: ${{ map(filter(task.outputs['plan'].overlays, {! .placeholder}), {.name}) }}
+        changedFiles: ${{ len(flatten(map(task.outputs['plan'].overlays, {.additions ?? []}))) }}
+        prSummary: >-
+          Update Kyverno in ${{ vars.targetRing }} to ${{ vars.imageTag }}.
+          Validated chart ${{ vars.chartVersion }} / app ${{ vars.appVersion }} from ${{ vars.sourceRevision }}.
+          Overlays ${{ join(map(filter(task.outputs['plan'].overlays, {! .placeholder}), {.name}), ', ') }}.

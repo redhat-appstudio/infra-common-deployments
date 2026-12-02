@@ -29,7 +29,8 @@ manifests. It edits the same checkout that the publication task commits.
 
 **The shared tasks own the repeated work:** publication, CI, merge and deployment
 readiness. Kargo tasks cannot call other tasks, so the Stage connects them.
-These tasks currently target `redhat-appstudio/infra-deployments`, branch `main`.
+These tasks default to `redhat-appstudio/infra-deployments` (branch `main`); set `githubOrg`
+& `githubRepo` to target another repository.
 
 ## Current policies
 
@@ -40,8 +41,8 @@ These tasks currently target `redhat-appstudio/infra-deployments`, branch `main`
 | Konflux Operator | 0 | Automatic | Required | None; Git-only promotion |
 | Konflux Operator | 1 | Automatic | Disabled | `stone-stage-p01` |
 | Konflux Operator | 2 | Automatic | Disabled | `kflux-fedora-01`, `kflux-ocp-p01`, `kflux-osp-p01`, `kflux-prd-rh03`, `stone-prod-p01`; production Kanary for ~24h |
-| Konflux Operator | 3 | Automatic | Disabled | `stone-prd-rh01`; 24h ring-2 soak |
-| Konflux Operator | 4 | Automatic | Disabled | `kflux-prd-rh02`; 72h ring-3 soak; production Kanary for ~24h |
+| Konflux Operator | 3 | Automatic | Disabled | `stone-prd-rh01`; production Kanary for ~24h |
+| Konflux Operator | 4 | Automatic | Disabled | `kflux-prd-rh02`; production Kanary for ~24h |
 
 Operator Ring 0 requires `^ci/prow/konflux-ring-deployments-conformance-tests$`.
 Operator Ring 1 also runs Kanary and conformance verification on
@@ -51,16 +52,16 @@ delay and 36 checks at 40-minute intervals, completing after approximately 24
 hours, with a seven-failure limit. These timing overrides are local to the
 operator Stages.
 Ring 2 runs production Kanary on all five ring 2 clusters listed above.
-Ring 3 sources verified Freight from Ring 2 after a 24-hour soak, then runs
+Ring 3 sources verified Freight from Ring 2, then runs
 production Kanary on `stone-prd-rh01` and `stone-prod-p02`, with an expected
 cluster count of two.
 Argo CD readiness checks target the operator deployment on `stone-prd-rh01`;
 its promotion PR merges automatically after required checks pass.
 
 All Operator rings enable automatic promotion initiation and automatic PR
-merging after required checks pass. Rings 2–4 retain their existing verification
-and soak gates. Existing Promotions keep their expanded steps; create a new
-Promotion after reconciliation to use a changed merge policy.
+merging after required checks pass. No Operator ring requires a source soak time;
+Rings 1–4 retain their Kanary verification windows. Existing Promotions keep their
+expanded steps; create a new Promotion after reconciliation to use a changed merge policy.
 
 The shared publisher uses `github-push` for all callers so trusted Kargo-signed
 commits are attributed and signed by the GitHub App.
@@ -100,8 +101,23 @@ When forwarding the Stage variable into a task, use:
 ```
 
 `quote()` prevents Kargo from converting the string into a boolean.
-`requiredCheckRuns` defaults to `.*`. An enabled Prow gate requires a nonempty
-`requiredProwChecks` regex. Each selector must match at least one check. A regex
+`requiredCheckRuns` defaults to `.*`. `excludedCheckRuns` defaults to
+`^(dispatch / .*|stop-fix|codecov/.*)$`, matching Fullsend's GitHub API job names
+such as `dispatch / Review`, `dispatch / Fix` and `stop-fix`, plus Codecov coverage
+checks such as `codecov/patch` and `codecov/project`. Codecov checks can remain
+pending after deployment CI completes. Excluded checks cannot
+block success or cause failure and are omitted from failure diagnostics. At
+least one non-excluded required check must still exist; a response containing only excluded checks
+does not pass. The complete-response and non-excluded CI requirements remain.
+The same exclusion is used by the legacy production `github-ci-gate` and
+staging `wait-for-ci`; keep these policies aligned when changing job names.
+
+This only changes Kargo gating. Fullsend workflows and Codecov checks still run, and GitHub branch
+protection requirements are not modified. New Promotions use the updated task;
+already-running Promotions retain their expanded steps and are not rewritten.
+
+An enabled Prow gate requires a nonempty `requiredProwChecks` regex. Each selector
+must match at least one non-excluded check. A regex
 with alternatives does not prove that every alternative exists; prefer a reliable
 aggregate suite when every constituent test is required.
 
@@ -149,15 +165,20 @@ Every task publishes its completion fields in a step named `result`.
 
 | Task | Required inputs | Result fields |
 |---|---|---|
-| [publish-promotion-pr](publish-promotion-pr.yaml) | `srcPath`, `component`, `targetRing`, `prepared`, `baseCommitSHA`, `mergeMode`, `skipProwChecks` | `published`, `promotionAsNoOp`, `baseCommitSHA`, `headCommitSHA`, `prNumber`, `prURL` |
+| [publish-promotion-pr](publish-promotion-pr.yaml) | `srcPath`, `component`, `targetRing` or `environment`, `prepared`, `baseCommitSHA`, `mergeMode`, `skipProwChecks` | `published`, `promotionAsNoOp`, `baseCommitSHA`, `headCommitSHA`, `prNumber`, `prURL`, `prBranch` |
 | [verify-promotion-ci](verify-promotion-ci.yaml) | `published`, `commitSHA`, `promotionAsNoOp`, `skipProwChecks`; `requiredProwChecks` when enabled | `passed`, `checkedSHA`, `promotionAsNoOp` |
-| [merge-promotion-pr](merge-promotion-pr.yaml) | `passed`, `checkedSHA`, `headCommitSHA`, `baseCommitSHA`, `prNumber`, `promotionAsNoOp`, `mergeMode` | `mergeConfirmed`, `mergeCommitSHA`, `promotionAsNoOp` |
+| [merge-promotion-pr](merge-promotion-pr.yaml) | `passed`, `checkedSHA`, `headCommitSHA`, `baseCommitSHA`, `prNumber`, `promotionAsNoOp`,  `mergeMode`, `sourceBranch` (required when using environment) | `mergeConfirmed`, `mergeCommitSHA`, `promotionAsNoOp` |
 | [verify-argocd-deployment](verify-argocd-deployment.yaml) | `mergeConfirmed`, `commitSHA`, `component`, `clusters` | `deploymentVerified`, `commitSHA`, `appDetails` |
 
 Keep these rules when extending or generating configuration:
 
 - Success flags use the string `"yes"`. No-op uses `"yes"` or `"no"`; merge mode uses `auto` or `manual`.
-- Pass the clone's commit as publication's `baseCommitSHA`; pass the published head to CI and the checked SHA to merge.
+- Pass the original deployment base as `baseCommitSHA`. For worktree edits, this is the initial clone's commit.
+  For API-prepared commits, pass the pinned parent as `baseCommitSHA`, the commit SHA as `preSignedCommitSHA`,
+  and the Stage's exact checkout result as `preSignedCheckoutSHA`. A validated plan with zero changes can set
+  `preparationNoOp: 'yes'` and omit both signed SHAs. Pass the published head to CI and the checked SHA to merge.
+  API-prepared commits require a verified signature by default. Only Kyverno Rings 0 and 1 can set
+  `requirePreparedSignature: 'no'`. They still must use the exact prepared SHA and pinned parent.
 - Inside a task, use `status('local-step')` and `task.outputs['local-step']`.
 - Across tasks, use `outputs['task-alias::result']?.field ?? ''`. Cross-task `status()` lookups do not work.
 - Missing success outputs must fail the next task's validation. A failed task is never a no-op.
@@ -183,9 +204,9 @@ branch retains the signed commit. No automatic PR or branch cleanup is performed
 
 Native `git-open-pr` opens or reuses the PR using
 Kargo's configured Git credentials. It allows up to three errors within five
-minutes before trying recovery. Successful native publication adds no PAT reads.
+minutes before trying recovery. Successful native publication needs no fallback API lookup.
 
-Only after native publication fails, a scoped PAT-backed lookup checks for an
+Only after native publication fails, a repository-credential-backed lookup checks for an
 open PR on that branch with the exact pushed SHA, expected repository and `main`
 base. Recovery polls every two minutes for up to five minutes. Empty, stale or
 ambiguous results never permit CI or merge. `continueOnError` applies only to the
@@ -211,24 +232,21 @@ new changes can create a new PR on the same branch.
 mode uses native `git-merge-pr`; manual mode uses native `git-wait-for-pr`. HTTP
 checks verify the PR's head, source branch, repositories, base branch and resulting merge SHA.
 The merge task defaults `sourceBranch` from the Stage's `component` and `targetRing`
-variables, matching the publisher's stable branch; no extra API call is needed. Missing or
+variables, matching the publisher's stable branch; no extra API call is needed. However, this can be
+overridden with the `prBranch` output from the `publish-promotion-pr` task. Stages using `environment`
+must pass `sourceBranch: ${{ outputs['publish::result']?.prBranch ?? '' }}`. Missing or
 pending CI results wait; failed results block completion. Responses exceeding
 100 checks/statuses are rejected rather than approving a partial result set.
 
-**Prow retests:** a required Prow context in `failure` or `error` keeps the
-Promotion Running at the Prow gate. Comment `/retest` on the PR to ask Prow to
-rerun checks. Kargo polls the latest statuses for the same published commit and
-continues only when at least one required context is present and all matching
-contexts report `success`. It does not listen for or interpret PR comments.
-Prow polling defaults to 15 minutes (`prowPollInterval`) with a 120-hour wait budget;
-a retest does not reset that budget. The stage queue stays occupied while waiting.
+**Prow failures:** A required Prow context in `failure` or `error` fails the
+Promotion when the gate next polls GitHub. Pending or missing required statuses
+can wait up to 2h40m. The shared gate polls every 15 minutes by default
+(`prowPollInterval`). The legacy gates keep their existing polling intervals.
 
-An already Failed or timed-out Promotion needs an explicit Kargo retry; later
-Prow success does not restart it automatically. Existing Promotions retain their
-expanded steps, so this change applies to newly created Promotions. A failure in
-the earlier GitHub check-runs gate (for example, `dispatch / Fix`) still fails
-immediately and is outside this Prow-only retest behavior. Authentication errors,
-missing API resources, and truncated status responses still fail closed.
+After resolving the CI failure, start a fresh Kargo Promotion. A later Prow
+success does not automatically restart a failed Promotion. Existing
+Promotions retain the steps captured at creation. The shared gate also rejects
+authentication failures, missing API resources and truncated status responses.
 
 **Readiness:** every configured Application must appear in the same complete
 response and be Healthy, Synced, at the expected revision, and not deleting or
@@ -250,15 +268,25 @@ the legacy flow: no-ops now undergo readiness and every configured target is req
 Preparation tasks may return `prSummary`, `prChanges`, and `prCompareURL` alongside
 `prepared`. The publisher also accepts an optional `prChangelog` Markdown string.
 Each change row has `kind`, `previous`, `proposed`, and `path`.
-The Stage forwards them to the publisher; they are optional.
+The Stage forwards these optional values to the publisher. Install the Kargo
+GitHub App on the repository that receives the promotion PR. See
+[production repository credentials](../../platform/credentials/README.md#redhat-appstudio-repository-credentials).
 
 The publisher shows configuration changes and a short merge/Prow policy sentence.
 Promotion identifiers are collapsed under Promotion details. Keep `prSummary`
 short; use a Markdown list when describing several artifacts.
 Previous values come from Git, not the running deployment. Comparison links are
 only produced for recognized manifest repositories with old and new 40-character
-hexadecimal refs; they are not proof of image provenance. Callers without `prChangelog` retain their existing behavior and make no extra
-GitHub calls for descriptions; a reused PR may keep its original body.
+hexadecimal refs; they are not proof of image provenance.
+
+After publication, Kargo checks the PR repository, branches and pushed commit.
+If an open PR authored by `konflux-kargo-bot[bot]` has a stale body, Kargo
+replaces it with the current Freight description and keeps its Kargo UI link.
+Unchanged descriptions, merged PRs and other authors skip the update. Kargo
+retries transient refresh errors for up to five minutes. A terminal refresh
+failure can mark the promotion as errored after the PR has been published.
+GitHub's description API has no expected-head precondition. Kargo checks the
+response head against the pushed commit after updating the body.
 
 ### Reusable source commit changelog
 
@@ -276,46 +304,35 @@ publication. For example, in a Stage:
     - name: repository
       value: konflux-ci/mintmaker
     - name: previousSHA
-      value: ${{ outputs['promote::result'].previousControllerSHA }}
+      value: ${{ quote(outputs['promote::result']?.previousControllerSHA ?? '') }}
     - name: proposedSHA
-      value: ${{ imageFrom('quay.io/konflux-ci/mintmaker').Tag }}
+      value: >-
+        ${{ quote(outputs['promote::result']?.prepared == 'yes' ? (imageFrom('quay.io/konflux-ci/mintmaker')?.Tag ?? '') : '') }}
 # Add to the existing publish-promotion-pr task's vars:
 # - name: prChangelog
-#   value: ${{ outputs['changelog::result'].markdown }}
+#   value: ${{ outputs['changelog::result']?.markdown ?? '' }}
 ```
 
-The task uses the GitHub compare API through Kargo's native `http` step with
-`repoCredentials('https://github.com/' + vars.repository + '.git', 'git').Password`.
-Kargo resolves credentials for the source repository, including short-lived
-GitHub App installation tokens. Configure a matching Git credential with source
-repository contents-read access; MintMaker uses the existing `konflux-ci`
-credential discovery. Missing credentials produce the same unavailable fallback
-as a failed comparison; the task does not fall back to a named shared PAT.
-It makes one comparison
-request per changed, valid pair (transport errors have a one-minute/two-error
-retry budget), showing the first 20 commits in chronological order, linked SHAs
-and single-line subjects capped at 160 characters. A full comparison link and
-explicit truncation notice cover larger ranges. These are **source commits**,
+The task uses GitHub's compare API through Kargo's native `http` step. Kargo
+uses a matching Git credential for the source repository when configured.
+MintMaker uses the existing `konflux-ci` credential. Private source repositories
+require Contents read. Without a matching credential, the request is anonymous
+and subject to GitHub's public API rate limit.
+
+The task makes one comparison request per changed, valid pair, with a one-minute
+retry budget for transport errors. It shows the first 20 commits in chronological
+order, with linked SHAs and subjects capped at 160 characters. Larger ranges
+include a comparison link and a truncation notice. These are **source commits**,
 not a deduplicated list of merged PRs or generated release notes.
 
 Only full lowercase 40-character source SHAs are accepted. Unknown baselines,
 version tags, digests, API failures and unsupported responses produce an explicit
 "unavailable" note and do not approve or block CI or promotion. Equal SHAs skip
-the API request. Rollbacks and diverged histories are labeled instead of being
-presented as forward changes. Source ranges do not attest image provenance.
+the API request. Rollbacks and diverged histories link to the net file diff.
+Source ranges do not attest image provenance.
 Commit subjects are rendered as bounded inline code, so source Markdown and
 mentions do not become active formatting. The HTTP runner's 2 MiB response limit
 also applies; unusually large comparisons can yield the unavailable fallback.
-
-For callers supplying `prChangelog`, publication reads back the resolved PR,
-checks its repository, branch, base and published SHA, and refreshes the entire
-generated body before CI. This covers native PR adoption and `find-pr` recovery,
-while retaining the stable branch and signed commit workflow. A failed refresh
-blocks publication instead of silently leaving an old changelog. Already-merged
-matching PRs and no-op promotions are not edited. The update replaces manual
-body edits; put additional discussion in comments. GitHub body updates have no
-atomic expected-head precondition: the response head is checked, but a concurrent
-branch update can still require a retry.
 
 MintMaker Rings 0–4 are the first callers. Other components opt in by supplying
 their own verified source repository and old/new revisions; no image-name-to-
@@ -329,13 +346,13 @@ repository guessing is performed.
 | Readiness times out while Applications look healthy | Check exact revision, reconciliation timestamp, active operation and every expected name. A later `main` commit can prevent exact-revision matching even if component content is unchanged. |
 | Timeout message lacks per-Application detail | `appDetails` is produced only on successful HTTP completion. Inspect Applications directly for a failed or pending check. |
 | Missing Application | The entire group waits; an incomplete or paginated response cannot approve readiness. |
-| GitHub rate limiting | HTTP CI/identity calls still use a shared PAT. Native Git steps use configured Kargo credentials. Task reuse alone does not reduce request volume. |
+| GitHub rate limiting | HTTP CI/identity calls resolve installation tokens with `repoCredentials()`, as do native Git operations through credential discovery. Task reuse alone does not reduce request volume. |
 | Merge fails on a transient API error | Native Kargo v1.11.3 merge errors can be terminal. A retry budget does not make every provider failure retryable. |
 | Branch changes during merge | Native merge lacks an atomic expected-head precondition. The final identity check can detect a mismatch but cannot undo an already completed merge. |
 | Repeating a promotion | An open PR on the stable branch is reused. The branch is replaced and CI checks the new head. A retry that resumes after publication keeps its captured head and fails the merge identity check if the branch has changed. |
 
 GitHub check-runs polling defaults to two minutes, with up to 2h30m.
-Prow polling defaults to 15 minutes, with up to 120 hours (five days). Automatic merge and
+Prow polling defaults to 15 minutes, with up to 2h40m. Automatic merge and
 PR identity checks use two-minute polling and two-hour budgets; the manual merge
 waiter uses five-minute polling and a seven-day budget. Readiness has a 45-minute
 retry budget. These are not strict wall-clock deadlines.
@@ -383,7 +400,7 @@ These legacy tasks remain available for components that have not migrated:
 | `wait-for-infra-deployments-argocd-sync` | Check the expected Argo CD revision and Application health. |
 
 Native Git operations require configured Kargo Git credentials. HTTP GitHub calls
-use `konflux-kargo-git-operations` from the shared resources namespace. Argo CD
+use `repoCredentials(repositoryURL, 'git').Password` for the target repository. Argo CD
 readiness uses the appropriate Kubernetes API reader token, such as
 `argocd-app-reader-token-staging`; production callers select their reader explicitly.
 See the shared secret configuration and each task's variables for deployment details.

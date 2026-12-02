@@ -1,10 +1,16 @@
 # Konflux Conformance Tests
 
-Post-promotion verification that runs the Konflux conformance test suite
-against staging clusters after Kargo promotes a component.
+The Konflux conformance suite checks that core Konflux workflows still work
+after Kargo deploys a component update to staging. The tests create temporary
+Konflux applications and components, trigger builds and integration tests,
+and check the results. Kargo uses the suite outcome to verify the promotion.
 
 <!-- mdformat-toc start --slug=github --no-anchors --maxlevel=3 --minlevel=2 -->
 
+- [Find conformance PipelineRuns in Kubearchive](#find-conformance-pipelineruns-in-kubearchive)
+  - [Connect to the target cluster](#connect-to-the-target-cluster)
+  - [Find suite runs and failed on-push runs](#find-suite-runs-and-failed-on-push-runs)
+  - [Read a PipelineRun's logs](#read-a-pipelineruns-logs)
 - [Architecture](#architecture)
 - [Files](#files)
 - [Configuration reference](#configuration-reference)
@@ -17,9 +23,81 @@ against staging clusters after Kargo promotes a component.
   - [Step-by-step](#step-by-step)
 - [Adding a new cluster](#adding-a-new-cluster)
 - [Extending the tests](#extending-the-tests)
-- [Troubleshooting](#troubleshooting)
+- [Maintainer troubleshooting](#maintainer-troubleshooting)
+  - [Common failures](#common-failures)
+  - [Re-triggering a failed verification](#re-triggering-a-failed-verification)
 
 <!-- mdformat-toc end -->
+
+## Find conformance PipelineRuns in Kubearchive
+
+A PipelineRun is one execution of a Tekton pipeline. The conformance suite
+runs in `konflux-managed-tests` with names like
+`conformance-stone-stage-p01-f5005cbf`. The individual builds triggered by
+the tests run in `konflux-conformance-tests` with names like
+`konflux-ci-upstream-ifir-on-push-szgwc`.
+
+Start with the suite log to see which test failed. If it names a failing
+build or integration run, look up that run's log next.
+
+### Connect to the target cluster
+
+Log in to the OpenShift cluster where the test ran. Use
+`oc config get-contexts` to find its authenticated context. Set `BASE`
+to the **Kubearchive API URL for that same cluster**. The example below
+uses `stone-stage-p01` and requires `oc`, `curl`, and `jq`.
+
+```bash
+export BASE=https://kubearchive-api-server-product-kubearchive.apps.stone-stage-p01.hpmt.p1.openshiftapps.com
+export TARGET_CONTEXT='<authenticated-context-for-stone-stage-p01>'
+export CLUSTER_NAME=stone-stage-p01
+TOKEN=$(oc --context "$TARGET_CONTEXT" whoami -t)
+
+archive() {
+  printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
+    curl -fsS --config - "${BASE%/}$1"
+}
+
+SUITE_RUNS=/apis/tekton.dev/v1/namespaces/konflux-managed-tests/pipelineruns
+E2E_RUNS=/apis/tekton.dev/v1/namespaces/konflux-conformance-tests/pipelineruns
+```
+
+### Find suite runs and failed on-push runs
+
+List the first page of suite runs and on-push builds, including successful
+runs.
+
+```bash
+archive "$SUITE_RUNS?limit=50" |
+  jq -r --arg prefix "conformance-$CLUSTER_NAME-" \
+    '.items[].metadata.name | select(startswith($prefix))'
+
+archive "$E2E_RUNS?limit=50" |
+  jq -r '.items[].metadata.name | select(contains("-on-push-"))'
+```
+
+For a date-filtered report, run the [debug script](debug-conformance.sh) from
+this README's directory. Replace `7` with the number of days to check.
+
+```bash
+bash debug-conformance.sh 7
+```
+
+The script checks all archive pages and lists suite runs of any status plus
+on-push builds whose Tekton `Succeeded` condition is `False`. It shows each
+run's UTC creation time, name, status, and reason.
+
+### Read a PipelineRun's logs
+
+Copy a name from the list or report. Use `SUITE_RUNS` for a full-suite execution
+and `E2E_RUNS` for a build or integration run.
+
+```bash
+RUN='<pipelinerun-name>'
+RUNS=$SUITE_RUNS  # Use $E2E_RUNS for an individual build or integration run.
+archive "$RUNS/$RUN" | jq '.status.conditions'
+archive "$RUNS/$RUN/log"
+```
 
 ## Architecture
 
@@ -37,7 +115,7 @@ against staging clusters after Kargo promotes a component.
 │                │                                                   │
 │                ▼                                                   │
 │      Launcher Job  (quay.io/konflux-ci/task-runner)                │
-│      ├── reads konflux-conformance-sa (ExternalSecret ← Vault)    │
+│      ├── reads combined conformance credentials from Vault         │
 │      ├── builds kubeconfig for target cluster                      │
 │      └── creates PipelineRun, polls status, exits 0/1             │
 │                                                                    │
@@ -69,7 +147,7 @@ against staging clusters after Kargo promotes a component.
 2. After promotion succeeds, Kargo creates an **AnalysisRun** as a verification gate
 4. The AnalysisRun creates a **Launcher Job** on the Kargo cluster
 5. The Launcher Job:
-   - Reads the `konflux-bot-0` SA token from the `konflux-conformance-sa` secret
+   - Reads the `konflux-bot-0` SA token from the `konflux-conformance-tests-credentials` secret
    - Builds a kubeconfig targeting the staging cluster
    - Substitutes placeholders in the PipelineRun template ConfigMap
    - Creates a **PipelineRun** on the staging cluster that builds and tests a real Konflux application end-to-end
@@ -87,6 +165,7 @@ against staging clusters after Kargo promotes a component.
 | `konflux-conformance-tests-stone-stage-p01.yaml` | AnalysisTemplate for `stone-stage-p01` — hardcoded cluster URL and credentials reference |
 | `conformance-pipelinerun-template.yaml` | ConfigMap containing the Tekton PipelineRun template; Launcher substitutes `__PLACEHOLDER__` values at run time |
 | `kustomization.yaml` | Lists both resources above |
+| `debug-conformance.sh` | Read-only report of recent conformance runs and failed on-push builds |
 
 ## Configuration reference
 
@@ -97,7 +176,7 @@ These env vars are set directly in the AnalysisTemplate for each cluster file:
 | Variable | Example value | Description |
 |----------|---------------|-------------|
 | `CLUSTER_URL` | `https://api.stone-stage-p01.hpmt.p1.openshiftapps.com:6443` | API server URL of the target staging cluster |
-| `CLUSTER_NAME` | `stone-stage-p01` | Short name; used to look up the credential key in the `konflux-conformance-sa` secret and as the `CLUSTER_NAME` in log output |
+| `CLUSTER_NAME` | `stone-stage-p01` | Short name; used to look up the credential key in the `konflux-conformance-tests-credentials` secret and as the `CLUSTER_NAME` in log output |
 | `RUNNER_NAMESPACE` | `konflux-managed-tests` | Namespace on the staging cluster where the PipelineRun is created and the `conformance-test-runner` SA lives |
 | `APP_NAMESPACE` | `konflux-conformance-tests` | Namespace on the staging cluster where test Applications/Components are created |
 | `POLL_INTERVAL` | `30` | Seconds between PipelineRun status polls |
@@ -129,7 +208,7 @@ and consumed by the pre-compiled Ginkgo binary:
 
 ### Secrets
 
-All credentials come from a single Kubernetes Secret named `konflux-conformance-sa`
+All credentials come from a single Kubernetes Secret named `konflux-conformance-tests-credentials`
 (synced from AppSRE Vault via ExternalSecret). Each cluster has its own JSON-encoded key
 inside that secret:
 
@@ -141,7 +220,7 @@ inside that secret:
 > **Vault:** the `konflux-bot-0` token is minted manually via `oc create token`
 > on each staging cluster and stored in AppSRE Vault as key
 > `konflux-conformance-<cluster-name>` (JSON `{"token": "..."}`) in the path
-> used by the ExternalSecret. It is then synced into the `konflux-conformance-sa`
+> used by the ExternalSecret. It is then synced into the `konflux-conformance-tests-credentials`
 > Secret on the Kargo cluster. Do not commit credential values to git.
 
 #### Tenant prerequisites on the staging cluster
@@ -296,7 +375,7 @@ The value must be a JSON object with a `token` field:
 ```
 
 The ExternalSecret on the Kargo cluster will sync it into the
-`konflux-conformance-sa` Secret automatically.
+`konflux-conformance-tests-credentials` Secret automatically.
 
 ### 3. Add the AnalysisTemplate in this repo
 
@@ -350,36 +429,13 @@ To add tests for a new component:
 > **No manifest change required here** unless you need a new env var in the
 > PipelineRun. In that case, add it to `conformance-pipelinerun-template.yaml`.
 
-## Troubleshooting
-
-### Launcher Job logs
-
-```bash
-# Find the Job name from the AnalysisRun
-kubectl get analysisrun -n <kargo-project-ns>
-
-# Tail Launcher logs
-kubectl logs -n <kargo-project-ns> \
-  -l batch.kubernetes.io/job-name=<analysis-run-job> --tail=100
-```
-
-### PipelineRun on the staging cluster
-
-```bash
-# List recent conformance PipelineRuns
-kubectl get pipelinerun -n konflux-managed-tests \
-  -l app.kubernetes.io/part-of=kargo-conformance
-
-# Get logs for a specific run
-kubectl logs -n konflux-managed-tests \
-  -l tekton.dev/pipelineRun=conformance-<cluster>-<suffix> --all-containers
-```
+## Maintainer troubleshooting
 
 ### Common failures
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| Launcher exits immediately with `jq: error` | Credential key missing in `konflux-conformance-sa` secret | Verify Vault has `konflux-conformance-<cluster>` key; check ExternalSecret sync status |
+| Launcher exits immediately with `jq: error` | Credential key missing in `konflux-conformance-tests-credentials` secret | Verify Vault has `konflux-conformance-<cluster>` key; check ExternalSecret sync status |
 | Launcher exits with `Unauthorized` on `kubectl create` | `konflux-bot-0` token expired or wrong cluster URL | Remint token via `oc create token konflux-bot-0 -n konflux-managed-tests` on the target cluster, push to Vault; verify `CLUSTER_URL` matches actual API endpoint |
 | PipelineRun never created | `konflux-bot-0` lacks `builder-bot-actions` in `konflux-managed-tests`, or `RUNNER_NAMESPACE` doesn't exist | Check `infra-deployments/components/konflux-verifications-rd/` deployed to the cluster; verify RBAC for `konflux-bot-0` |
 | PipelineRun stuck in `Running` past 25 min | Flaky test or cluster overload | Check test-step logs for hung `Eventually` blocks; re-trigger AnalysisRun once |

@@ -155,10 +155,10 @@ Rings 1–4 use `mintmaker-<cluster>` Applications with
 | 3 | `stone-prd-rh01`, `stone-prod-p02` | `stone-prd-rh01`, `stone-prod-p02` |
 | 4 | `kflux-prd-rh02` | `kflux-prd-rh02` |
 
-`lightwell-dev` and `kflux-lw-p01` are excluded from verification by explicit
-project policy. Do not reintroduce them when refreshing deployment inventories.
-This does not change their deployment configuration. Unmapped clusters with empty overlays
-are not verification targets. Ring 1 uses the two requested staging clusters.
+`kflux-lw-p01` is excluded from verification by explicit project policy. Do not
+reintroduce it when refreshing deployment inventories. This does not change its
+deployment configuration. Unmapped clusters with empty overlays are not
+verification targets. Ring 1 uses the two requested staging clusters.
 Ring 2 verifies all six production targets listed above in both checks, with
 Kanary expected-cluster-count set to 6. Ring 3 checks both `stone-prd-rh01` and
 `stone-prod-p02` in Argo readiness and Kanary, including the cluster whose tenant
@@ -227,6 +227,13 @@ revert those separately when restoring a deployed version.
 
 ## Promotion PR changelogs
 
+Install the Kargo GitHub App on the **target repository**
+`redhat-appstudio/infra-deployments` before running a promotion. For an existing
+GitHub App installation restricted to selected repositories, add that repository
+to the installation used by Kargo. It needs Contents write and Pull requests
+write for publication, plus Checks read and Commit statuses read for CI polling.
+See the [production Git credentials](../../platform/credentials/README.md#redhat-appstudio-repository-credentials).
+
 Rings 0–4 call the shared `github-commit-changelog` task before publication and
 include separate source commit lists for:
 
@@ -236,21 +243,26 @@ include separate source commit lists for:
 | `quay.io/konflux-ci/mintmaker-renovate-image` | `konflux-ci/mintmaker-renovate-image` |
 | `quay.io/konflux-ci/mintmaker-schedule-calculator` | `konflux-ci/mintmaker-schedule-calculator` |
 
+The separate `konflux-ci` Git credential needs Contents read on the source
+repositories above. If it uses a GitHub App, include each source repository in
+that installation.
+
 Each comparison uses that ring's previous image `newTag` from Git and the
 independently selected Freight image tag. A previous digest takes precedence
 over a tag and leaves the source baseline unknown; `latest`, missing tags and
 other non-SHA tags also yield an explicit unavailable note. Controller manifest
 refs are not substituted for image provenance.
 
-Lists show up to 20 linked commits and a comparison link for the full range.
-Rollback and diverged histories are labeled. GitHub lookup failures leave a
+Lists show up to 20 linked commits and a GitHub comparison link. Rollback and
+diverged histories link to the net file diff. GitHub lookup failures leave a
 visible unavailable note without changing promotion/verification policy.
 `origin-cli` has version tags rather than source SHA tags, and the previous
 shared-base snapshot has no recorded immutable source revision: their changes
 remain in the existing PR summary/table, without an inferred commit list.
 
-Reusing an open promotion PR refreshes its generated body only after checking
-that the PR points to the just-published commit; a failed refresh blocks
-publication. This replaces manual body edits, so discussion belongs in comments.
+Reusing an open PR authored by the Kargo bot refreshes its generated body after
+checking that the PR points to the just-published commit. A terminal refresh
+failure can mark the promotion as errored after the PR has been published. Put
+discussion in comments so it survives body refreshes.
 See the [shared task contract](../../shared/promotion-tasks/README.md#reusable-source-commit-changelog)
 for reuse, API limits and refresh behavior.

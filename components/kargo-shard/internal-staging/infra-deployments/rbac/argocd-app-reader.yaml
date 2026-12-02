@@ -11,7 +11,7 @@ metadata:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: kargo-infra-deployments-argocd-app-reader-token-staging
+  name: kargo-infra-deployments-argocd-app-reader-token-staging-v2
   namespace: kargo-shard-infra-deployments
   annotations:
     kubernetes.io/service-account.name: kargo-infra-deployments-argocd-app-reader-staging

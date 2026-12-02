@@ -8,12 +8,32 @@ spec:
   vars:
     - name: srcPath
     - name: component
-    - name: targetRing
     - name: prepared
     - name: baseCommitSHA
     - name: mergeMode
     - name: skipProwChecks
-    # Optional presentation data; prChangelog opts into guarded body refresh.
+    # A caller can prepare a commit through GitHub and check it out before publication.
+    # The default still commits and signs the worktree.
+    - name: preSignedCommitSHA
+      value: ${{ '' }}
+    - name: preSignedCheckoutSHA
+      value: ${{ '' }}
+    - name: requirePreparedSignature
+      value: 'yes'
+    - name: preparationNoOp
+      value: 'no'
+    # If the component is located in infra-deployments, targetRing must be populated. If located in infra-common-deployments,
+    # environment must be populated.
+    - name: targetRing
+      value: ${{ '' }}
+    - name: environment
+      value: ${{ '' }}
+    # Falls back to 'redhat-appstudio' & 'infra-deployments'
+    - name: githubRepo
+      value: infra-deployments
+    - name: githubOrg
+      value: redhat-appstudio
+    # Optional presentation data; missing metadata must not change promotion policy.
     - name: prSummary
       value: ${{ '' }}
     - name: prChanges
@@ -28,16 +48,24 @@ spec:
     - uses: fail
       as: validate-config
       if: >-
-        ${{ vars.prepared != 'yes' || vars.baseCommitSHA == '' || vars.mergeMode not in ['auto', 'manual'] || vars.skipProwChecks not in ['true',
-        'false'] }}
+        ${{ vars.prepared != 'yes' || vars.baseCommitSHA == '' || vars.githubRepo == '' || vars.githubOrg == '' || vars.mergeMode not in ['auto', 'manual'] ||
+        vars.skipProwChecks not in ['true', 'false'] || (vars.targetRing == '' && vars.environment == '') || (vars.targetRing != '' && vars.environment != '') ||
+        vars.preparationNoOp not in ['yes', 'no'] || vars.preSignedCommitSHA != vars.preSignedCheckoutSHA ||
+        vars.requirePreparedSignature not in ['yes', 'no'] || (vars.requirePreparedSignature == 'no' &&
+        (ctx.project != 'kargo-konflux-infrastructure' || vars.component != 'kyverno' || ctx.stage not in ['ring-0-kyverno', 'ring-1-kyverno'])) ||
+        ((vars.preparationNoOp == 'yes' || vars.preSignedCommitSHA != '') && !(vars.baseCommitSHA matches '^[0-9a-f]{40}$')) ||
+        (vars.preSignedCommitSHA != '' && (!(vars.preSignedCommitSHA matches '^[0-9a-f]{40}$') ||
+        vars.preSignedCommitSHA == vars.baseCommitSHA || vars.preparationNoOp != 'no')) }}
       config:
-        message: Component preparation must succeed; supply baseCommitSHA and explicit merge/Prow policies.
+        message: >-
+          Publication requires successful preparation, a base revision, repository, target and merge/CI policy.
+          A supplied prepared commit must match the checked-out SHA and differ from the base.
     - uses: git-commit
       as: commit
-      if: ${{ status('validate-config') == 'Skipped' }}
+      if: ${{ status('validate-config') == 'Skipped' && vars.preSignedCommitSHA == '' && vars.preparationNoOp == 'no' }}
       config:
         path: ${{ vars.srcPath }}
-        message: 'chore(${{ ctx.stage }}): promote ${{ vars.component }} to ${{ vars.targetRing }}'
+        message: 'chore(${{ ctx.stage }}): promote ${{ vars.component }} to ${{ vars.targetRing != "" ? vars.targetRing : vars.environment }}'
     # Sign without comparing against an older PR branch. A rebuilt local commit
     # gets a different signing ref; retries of the same commit retain its ancestry.
     - uses: github-push
@@ -47,34 +75,63 @@ spec:
         path: ${{ vars.srcPath }}
         targetBranch: kargo/signing/${{ ctx.project }}/${{ ctx.promotion }}/${{ task.outputs['commit'].commit }}
         force: true
-    # github-push syncs the checkout to the API-created signed commit. Native
-    # force-push copies that exact object to the reusable PR branch without rebase.
+    - uses: http
+      as: verify-pre-signed
+      if: ${{ status('validate-config') == 'Skipped' && vars.preSignedCommitSHA != '' }}
+      config:
+        url: https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/git/commits/${{ vars.preSignedCommitSHA }}
+        headers: &github-headers
+          - name: Authorization
+            value: Bearer ${{ repoCredentials('https://github.com/' + vars.githubOrg + '/' + vars.githubRepo + '.git', 'git').Password }}
+          - name: Accept
+            value: application/vnd.github+json
+        successExpression: >-
+          response.status == 200 && response.body.sha == ${{ quote(vars.preSignedCommitSHA) }} &&
+          (${{ quote(vars.requirePreparedSignature) }} == 'no' || response.body.verification?.verified == true) &&
+          len(response.body.parents ?? []) == 1 &&
+          response.body.parents[0].sha == ${{ quote(vars.baseCommitSHA) }}
+        failureExpression: >-
+          response.status in [400, 401, 403, 404, 422] || (response.status == 200 &&
+          (response.body.sha != ${{ quote(vars.preSignedCommitSHA) }} ||
+          (${{ quote(vars.requirePreparedSignature) }} == 'yes' && response.body.verification?.verified != true) ||
+          len(response.body.parents ?? []) != 1 || response.body.parents[0].sha != ${{ quote(vars.baseCommitSHA) }}))
+        errorExpression: >-
+          'Unable to confirm the prepared commit SHA, parent, or required signature. HTTP ' + string(response.status)
+    - uses: compose-output
+      as: publication-input
+      if: >-
+        ${{ status('validate-config') == 'Skipped' &&
+        (status('sign') == 'Succeeded' || status('verify-pre-signed') == 'Succeeded' ||
+        (vars.preSignedCommitSHA == '' && status('commit') == 'Skipped')) }}
+      config:
+        noOp: ${{ vars.preSignedCommitSHA == '' && status('commit') == 'Skipped' }}
+        signedSHA: >-
+          ${{ quote(status('verify-pre-signed') == 'Succeeded' ? vars.preSignedCommitSHA : (task.outputs['sign']?.commit ?? '')) }}
+    # Native force-push copies the selected commit to the reusable PR branch.
     - uses: git-push
       as: push
-      if: ${{ status('sign') == 'Succeeded' }}
+      if: ${{ status('publication-input') == 'Succeeded' && !task.outputs['publication-input'].noOp && task.outputs['publication-input'].signedSHA != '' }}
       config:
         path: ${{ vars.srcPath }}
-        targetBranch: ${{ ctx.project }}/${{ vars.component }}/${{ vars.targetRing }}
+        targetBranch: '${{ ctx.project }}/${{ vars.component }}/${{ vars.targetRing != "" ? vars.targetRing : vars.environment }}'
         force: true
     - uses: fail
       as: validate-signed-head
-      if: ${{ status('push') == 'Succeeded' && task.outputs['push'].commit != task.outputs['sign'].commit }}
+      if: ${{ status('push') == 'Succeeded' && task.outputs['push'].commit != task.outputs['publication-input'].signedSHA }}
       config:
-        message: The published head must be the exact GitHub-signed commit. CI and merge remain blocked.
+        message: The published head must match the exact selected commit. CI and merge remain blocked.
     - uses: compose-output
-      as: description
-      if: ${{ status('push') == 'Succeeded' }}
+      as: render-pr-description
+      if: ${{ status('push') == 'Succeeded' && status('validate-signed-head') == 'Skipped' }}
       config:
-        body: |
-          ## Promote ${{ vars.component }} to ${{ vars.targetRing }}
+        description: |-
+          ## Promote ${{ vars.component }} to ${{ vars.targetRing != "" ? vars.targetRing : vars.environment }}
 
           ${{ vars.prSummary != '' ? vars.prSummary : 'Update the component to the selected Freight.' }}
 
           ${{ len(vars.prChanges) > 0 ? '| Change | Previous Git configuration | Proposed | File |\n|---|---|---|---|\n' + join(map(vars.prChanges, {'| ' + replace(replace(replace(replace(string(#.kind), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + ' | `' + replace(replace(replace(replace(string(#.previous), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + '` | `' + replace(replace(replace(replace(string(#.proposed), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + '` | `' + replace(replace(replace(replace(string(#.path), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + '` |'}), '\n') : '' }}
 
-          ${{ vars.prCompareURL != '' ? '[Compare configured manifest refs](' + vars.prCompareURL + ')' : '' }}
-
-          ${{ vars.prChangelog }}
+          ${{ vars.prCompareURL != '' ? '[Compare configured manifest refs](' + vars.prCompareURL + ')' : '' }}${{ vars.prChangelog != '' ? '\n\n' + vars.prChangelog : '' }}
 
           ${{ vars.mergeMode == 'auto' ? 'Merges automatically after required checks pass.' : 'Requires manual merge after required checks pass.' }}${{ vars.skipProwChecks == 'true' ? '' : ' Prow is required.' }}
 
@@ -93,20 +150,20 @@ spec:
           ${{ len(vars.prChanges) > 0 ? 'Previous values reflect Git configuration, not necessarily the running deployment.' : '' }}
     - uses: git-open-pr
       as: open-pr
-      if: ${{ status('push') == 'Succeeded' }}
+      if: ${{ status('render-pr-description') == 'Succeeded' }}
       # Only the recovery path may turn an exhausted native error into success.
       continueOnError: true
-      # Retry native discovery before spending requests on the PAT-backed fallback.
+      # Retry native discovery before spending requests on the repository-credential fallback.
       retry:
         timeout: 5m
         errorThreshold: 3
       config:
-        repoURL: https://github.com/redhat-appstudio/infra-deployments.git
-        sourceBranch: ${{ ctx.project }}/${{ vars.component }}/${{ vars.targetRing }}
+        repoURL: https://github.com/${{ vars.githubOrg }}/${{ vars.githubRepo }}.git
+        sourceBranch: '${{ ctx.project }}/${{ vars.component }}/${{ vars.targetRing != "" ? vars.targetRing : vars.environment }}'
         targetBranch: main
-        title: 'chore(${{ ctx.stage }}): promote ${{ vars.component }} to ${{ vars.targetRing }}'
-        description: ${{ task.outputs['description'].body }}
-        labels: "${{ filter(split(vars.targetRing + ',automated-promotion,component/' + vars.component + (vars.extraPRLabels != '' ? ',' + vars.extraPRLabels : ''), ','), {# != ''}) }}"
+        title: 'chore(${{ ctx.stage }}): promote ${{ vars.component }} to ${{ vars.targetRing != "" ? vars.targetRing : vars.environment }}'
+        description: ${{ task.outputs['render-pr-description'].description }}
+        labels: "${{ filter(split((vars.targetRing != '' ? vars.targetRing : vars.environment) + ',automated-promotion,component/' + vars.component + (vars.extraPRLabels != '' ? ',' + vars.extraPRLabels : ''), ','), {# != ''}) }}"
     # Recovery only: adopt an existing PR after native discovery exhausts retries.
     - uses: http
       as: find-pr
@@ -115,20 +172,16 @@ spec:
         timeout: 5m
       config:
         method: GET
-        url: https://api.github.com/repos/redhat-appstudio/infra-deployments/pulls?state=open&base=main&head=redhat-appstudio:${{ ctx.project }}/${{ vars.component }}/${{ vars.targetRing }}&per_page=2
-        headers: &github-headers
-          - name: Authorization
-            value: Bearer ${{ sharedSecret('konflux-kargo-git-operations').github_pat }}
-          - name: Accept
-            value: application/vnd.github+json
+        url: 'https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/pulls?state=open&base=main&head=${{ vars.githubOrg }}:${{ ctx.project }}/${{ vars.component }}/${{ vars.targetRing != "" ? vars.targetRing : vars.environment }}&per_page=2'
+        headers: *github-headers
         pollInterval: 2m
         timeout: 30s
         successExpression: |
           response.status == 200 &&
           len(response.body) == 1 && response.body[0].state == 'open' &&
-          response.body[0].head.repo.full_name == 'redhat-appstudio/infra-deployments' &&
-          response.body[0].base.repo.full_name == 'redhat-appstudio/infra-deployments' &&
-          response.body[0].head.ref == ${{ quote(ctx.project + '/' + vars.component + '/' + vars.targetRing) }} &&
+          response.body[0].head.repo.full_name == ${{ quote(vars.githubOrg + '/' + vars.githubRepo) }} &&
+          response.body[0].base.repo.full_name == ${{ quote(vars.githubOrg + '/' + vars.githubRepo) }} &&
+          response.body[0].head.ref == ${{ quote(ctx.project + '/' + vars.component + '/' + (vars.targetRing != "" ? vars.targetRing : vars.environment)) }} &&
           response.body[0].base.ref == 'main' && response.body[0].head.sha == ${{ quote(task.outputs['push'].commit) }}
         failureExpression: |
           response.status in [401, 404] ||
@@ -146,60 +199,90 @@ spec:
       if: ${{ status('push') == 'Succeeded' && status('open-pr') in ['Errored', 'Failed'] && status('find-pr') != 'Succeeded' }}
       config:
         message: Native PR publication failed and no matching open PR could be recovered. CI and merge remain blocked.
-    # Native git-open-pr adopts a reusable PR without updating its description.
-    # Changelog callers opt into a refresh, bound to this publication's head.
+    # The native opener reuses a PR without updating its body. Check the
+    # current PR identity before editing the body for this promotion.
     - uses: http
-      as: read-description-target
-      if: >-
-        ${{ vars.prChangelog != '' && (status('open-pr') == 'Succeeded' || status('find-pr') == 'Succeeded') }}
+      as: inspect-pr-description
+      if: ${{ status('open-pr') == 'Succeeded' || status('find-pr') == 'Succeeded' }}
       retry:
-        timeout: 2m
-        errorThreshold: 3
+        timeout: 5m
       config:
         method: GET
-        url: https://api.github.com/repos/redhat-appstudio/infra-deployments/pulls/${{ task.outputs['find-pr']?.prNumber ?? task.outputs['open-pr'].pr.id }}
+        url: https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/pulls/${{ task.outputs['find-pr']?.prNumber ?? task.outputs['open-pr'].pr.id }}
         headers: *github-headers
-        timeout: 20s
-        successExpression: >-
-          response.status == 200 && (response.body.state == 'open' || response.body.merged == true)
-          && response.body.head.repo.full_name == 'redhat-appstudio/infra-deployments'
-          && response.body.base.repo.full_name == 'redhat-appstudio/infra-deployments'
-          && response.body.base.ref == 'main'
-          && response.body.head.ref == ${{ quote(ctx.project + '/' + vars.component + '/' + vars.targetRing) }}
-          && response.body.head.sha == ${{ quote(task.outputs['push'].commit) }}
-        failureExpression: response.status != 200
+        timeout: 30s
+        successExpression: |
+          response.status == 200 &&
+          response.body.head.repo.full_name == ${{ quote(vars.githubOrg + '/' + vars.githubRepo) }} &&
+          response.body.base.repo.full_name == ${{ quote(vars.githubOrg + '/' + vars.githubRepo) }} &&
+          response.body.head.ref == ${{ quote(ctx.project + '/' + vars.component + '/' + (vars.targetRing != '' ? vars.targetRing : vars.environment)) }} &&
+          response.body.base.ref == 'main' &&
+          response.body.head.sha == ${{ quote(task.outputs['push'].commit) }} &&
+          (response.body.state == 'open' || response.body.merged == true)
+        failureExpression: |
+          response.status in [401, 404] ||
+          (response.status == 403 && response.header('X-RateLimit-Remaining') != '0' &&
+          response.header('Retry-After') == '' && !(lower(response.body?.message ?? '') contains 'rate limit')) ||
+          (response.status == 200 && (response.body.head.sha != ${{ quote(task.outputs['push'].commit) }} ||
+            (response.body.state == 'closed' && response.body.merged != true)))
+        errorExpression: "'Cannot inspect the current promotion PR for a description refresh (HTTP ' + string(response.status) + ')'"
         outputs:
-          - name: open
-            fromExpression: response.body.state == 'open'
           - name: prNumber
             fromExpression: response.body.number
+          - name: canUpdate
+            fromExpression: response.body.state == 'open' && response.body.user?.login == 'konflux-kargo-bot[bot]' && response.body.user?.type == 'Bot'
+          - name: currentBody
+            fromExpression: trim(response.body.body ?? '')
+          # Preserve the link appended by the native opener.
+          - name: kargoLink
+            fromExpression: find(split(trim(response.body.body ?? ''), '\n'), {# startsWith '[View in Kargo UI]('}) ?? ''
+    - uses: compose-output
+      as: refreshed-pr-description
+      if: ${{ status('inspect-pr-description') == 'Succeeded' && task.outputs['inspect-pr-description'].canUpdate }}
+      config:
+        description: >-
+          ${{ trim(task.outputs['render-pr-description'].description) +
+          (task.outputs['inspect-pr-description'].kargoLink != '' ? '\n\n' + task.outputs['inspect-pr-description'].kargoLink : '') }}
     - uses: http
-      as: refresh-description
-      if: ${{ status('read-description-target') == 'Succeeded' && task.outputs['read-description-target'].open }}
+      as: refresh-pr-description
+      if: >-
+        ${{ status('refreshed-pr-description') == 'Succeeded' &&
+         task.outputs['inspect-pr-description'].currentBody != task.outputs['refreshed-pr-description'].description }}
       retry:
-        timeout: 2m
+        timeout: 5m
         errorThreshold: 3
       config:
         method: PATCH
-        url: https://api.github.com/repos/redhat-appstudio/infra-deployments/pulls/${{ task.outputs['read-description-target'].prNumber }}
-        headers: *github-headers
-        timeout: 20s
+        url: https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/pulls/${{ task.outputs['inspect-pr-description'].prNumber }}
+        headers:
+          - name: Authorization
+            value: Bearer ${{ repoCredentials('https://github.com/' + vars.githubOrg + '/' + vars.githubRepo + '.git', 'git').Password }}
+          - name: Accept
+            value: application/vnd.github+json
+          - name: Content-Type
+            value: application/json
         body: >-
-          ${{ quote({body: task.outputs['description'].body}) }}
-        successExpression: >-
-          response.status == 200 && response.body.head.sha == ${{ quote(task.outputs['push'].commit) }}
-          && response.body.body == ${{ quote(task.outputs['description'].body) }}
-        failureExpression: response.status != 200 || (response.status == 200 && response.body.head.sha != ${{ quote(task.outputs['push'].commit) }})
-        errorExpression: "'Cannot refresh the promotion changelog: HTTP ' + string(response.status) + '; require the published head'"
+          ${{ asJSON({body: task.outputs['refreshed-pr-description'].description}) }}
+        pollInterval: 2m
+        timeout: 30s
+        successExpression: |
+          response.status == 200 && response.body.head.sha == ${{ quote(task.outputs['push'].commit) }} &&
+          response.body.state == 'open'
+        failureExpression: |
+          response.status in [401, 404] ||
+          (response.status == 403 && response.header('X-RateLimit-Remaining') != '0' &&
+          response.header('Retry-After') == '' && !(lower(response.body?.message ?? '') contains 'rate limit')) ||
+          (response.status == 200 && (response.body.head.sha != ${{ quote(task.outputs['push'].commit) }} || response.body.state != 'open'))
+        errorExpression: "'Cannot refresh the promotion PR description or the PR changed (HTTP ' + string(response.status) + ')'"
     # A skipped PR can mean main already has the promoted tree. Verify, never assume.
     - uses: http
       as: read-converged-main
-      if: ${{ status('push') == 'Succeeded' && status('open-pr') == 'Skipped' }}
+      if: ${{ status('render-pr-description') == 'Succeeded' && status('open-pr') == 'Skipped' }}
       retry:
         timeout: 2h
       config:
         method: GET
-        url: https://api.github.com/repos/redhat-appstudio/infra-deployments/commits/main
+        url: https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/commits/main
         headers: *github-headers
         pollInterval: 2m
         timeout: 30s
@@ -219,7 +302,7 @@ spec:
         timeout: 2h
       config:
         method: GET
-        url: https://api.github.com/repos/redhat-appstudio/infra-deployments/commits/${{ task.outputs['push'].commit }}
+        url: https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/commits/${{ task.outputs['push'].commit }}
         headers: *github-headers
         pollInterval: 2m
         timeout: 30s
@@ -232,17 +315,18 @@ spec:
     - uses: compose-output
       as: result
       if: >-
-        ${{ status('validate-config') == 'Skipped' && (status('commit') == 'Skipped' ||
+        ${{ status('publication-input') == 'Succeeded' && (task.outputs['publication-input'].noOp ||
         (status('find-pr') == 'Succeeded' && task.outputs['find-pr'].prNumber > 0) ||
         status('open-pr') == 'Succeeded' || status('verify-converged-tree') == 'Succeeded') }}
       config:
         published: 'yes'
-        promotionAsNoOp: '${{ (status(''commit'') == ''Skipped'' || status(''verify-converged-tree'') == ''Succeeded'') ? ''yes'' : ''no'' }}'
+        promotionAsNoOp: '${{ (task.outputs[''publication-input''].noOp || status(''verify-converged-tree'') == ''Succeeded'') ? ''yes'' : ''no'' }}'
         baseCommitSHA: '${{ status(''verify-converged-tree'') == ''Succeeded'' ? task.outputs[''read-converged-main''].commitSHA : vars.baseCommitSHA
           }}'
-        headCommitSHA: '${{ (status(''commit'') == ''Skipped'' || status(''verify-converged-tree'') == ''Succeeded'') ? '''' : task.outputs[''push''].commit
+        headCommitSHA: '${{ (task.outputs[''publication-input''].noOp || status(''verify-converged-tree'') == ''Succeeded'') ? '''' : task.outputs[''push''].commit
           }}'
         prNumber: >-
           ${{ (task.outputs['find-pr']?.prNumber ?? 0) > 0 ? task.outputs['find-pr'].prNumber : (task.outputs['open-pr']?.pr?.id ?? 0) }}
         prURL: >-
           ${{ (task.outputs['find-pr']?.prNumber ?? 0) > 0 ? task.outputs['find-pr'].prURL : (task.outputs['open-pr']?.pr?.url ?? '') }}
+        prBranch: '${{ ctx.project + "/" + vars.component + "/" + (vars.targetRing != "" ? vars.targetRing : vars.environment) }}'

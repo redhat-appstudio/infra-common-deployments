@@ -12,3 +12,5 @@ data:
     kargo-konflux-kubearchive
     kargo-konflux-pulp
     kargo-konflux-mintmaker
+    kargo-konflux-kite
+    kargo-konflux-integration
