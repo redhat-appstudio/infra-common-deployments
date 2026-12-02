@@ -19,7 +19,7 @@ spec:
           defaultMode: 420
       containers:
       - name: support-ops
-        image: quay.io/redhat-user-workloads/konflux-user-support-tenant/chat-bot/user-support@sha256:e45cc84db9465194e2e42c6950e66effc8bd3544d21a5d33aaf33209c1a5b827
+        image: quay.io/redhat-user-workloads/konflux-user-support-tenant/chat-bot/user-support@sha256:d2b8dd6aeaa545bb8d9f873b2d6185091bcefb993ae452ce143c4c482e4785a1
         imagePullPolicy: Always
         env:
         - name: PYTHONPATH
