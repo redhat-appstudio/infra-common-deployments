@@ -30,7 +30,7 @@ including the rendered staging and production ApplicationSets.
 | Ring | Freight source | Argo readiness targets | PR merge |
 | --- | --- | --- | --- |
 | 0 | None: empty, not deployed to development | None | None |
-| 1 | Git Warehouse | `kflux-stg-p02`, `kflux-hub-stg-01` | Manual |
+| 1 | Git Warehouse | `kflux-stg-p02`, `kflux-hub-stg-01`, `kflux-spoke-stg-01a`, `kflux-spoke-stg-01b` | Manual |
 | 2 | Successfully promoted Ring 1 Freight | `kflux-lw-p01` | Automatic after required approval and checks |
 | 3–4 | No deployment overlays; not onboarded | None | None |
 
