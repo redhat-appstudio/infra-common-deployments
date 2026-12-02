@@ -75,6 +75,12 @@ spec:
             - name: targetRing
               value: ${{ vars.targetRing }}
         - task:
+            name: github-commit-changelog
+          as: changelog
+          vars:
+            - name: sources
+              value: ${{ outputs['promote::result']?.changelogSources ?? [] }}
+        - task:
             name: publish-promotion-pr
           as: publish
           vars:
@@ -88,6 +94,8 @@ spec:
               value: ${{ outputs['promote::result']?.prSummary ?? '' }}
             - name: prChanges
               value: ${{ outputs['promote::result']?.prChanges ?? [] }}
+            - name: prChangelog
+              value: ${{ outputs['changelog::result']?.markdown ?? '' }}
             - name: prCompareURL
               value: ${{ outputs['promote::result']?.prCompareURL ?? '' }}
             - name: prepared

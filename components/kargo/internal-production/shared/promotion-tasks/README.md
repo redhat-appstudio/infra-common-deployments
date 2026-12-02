@@ -266,8 +266,11 @@ the legacy flow: no-ops now undergo readiness and every configured target is req
 ## Promotion PR descriptions
 
 Preparation tasks may return `prSummary`, `prChanges`, and `prCompareURL` alongside
-`prepared`. Each change row has `kind`, `previous`, `proposed`, and `path`.
-The Stage forwards them to the publisher; they are optional.
+`prepared`. The publisher also accepts an optional `prChangelog` Markdown string.
+Each change row has `kind`, `previous`, `proposed`, and `path`.
+The Stage forwards these optional values to the publisher. Install the Kargo
+GitHub App on the repository that receives the promotion PR. See
+[production repository credentials](../../platform/credentials/README.md#redhat-appstudio-repository-credentials).
 
 The publisher shows configuration changes and a short merge/Prow policy sentence.
 Promotion identifiers are collapsed under Promotion details. Keep `prSummary`
@@ -281,8 +284,54 @@ If an open PR authored by `konflux-kargo-bot[bot]` has a stale body, Kargo
 replaces it with the current Freight description and keeps its Kargo UI link.
 Unchanged descriptions, merged PRs and other authors skip the update. Kargo
 retries transient refresh errors for up to five minutes. A terminal refresh
-failure blocks publication. GitHub's description API has no expected-head
-precondition; the response is checked against the pushed commit before CI.
+failure can mark the promotion as errored after the PR has been published.
+GitHub's description API has no expected-head precondition. Kargo checks the
+response head against the pushed commit after updating the body.
+
+### Reusable source commit changelog
+
+`github-commit-changelog` accepts a `sources` list with up to three entries.
+Each entry supplies a `title`, a GitHub `repository` in `owner/repository`
+form, and the source revisions `previousSHA` and `proposedSHA`. The promotion
+preparation task can assemble this list once for every ring. The changelog task
+returns the complete Markdown section as `result.markdown`.
+
+```yaml
+- task:
+    name: github-commit-changelog
+  as: changelog
+  vars:
+    - name: sources
+      value: ${{ outputs['promote::result']?.changelogSources ?? [] }}
+# Add to the existing publish-promotion-pr task's vars:
+# - name: prChangelog
+#   value: ${{ outputs['changelog::result']?.markdown ?? '' }}
+```
+
+The task uses GitHub's compare API through Kargo's native `http` step. Kargo
+uses a matching Git credential for the source repository when configured.
+MintMaker uses the existing `konflux-ci` credential. Private source repositories
+require Contents read. Without a matching credential, the request is anonymous
+and subject to GitHub's public API rate limit.
+
+The task makes one comparison request per changed, valid pair, with a one-minute
+retry budget for transport errors. It shows the first 20 commits in chronological
+order, with linked SHAs and subjects capped at 160 characters. Larger ranges
+include a comparison link and a truncation notice. These are **source commits**,
+not a deduplicated list of merged PRs or generated release notes.
+
+Only full lowercase 40-character source SHAs are accepted. Unknown baselines,
+version tags, digests, API failures and unsupported responses produce an explicit
+"unavailable" note and do not approve or block CI or promotion. Equal SHAs skip
+the API request. Rollbacks and diverged histories link to the net file diff.
+Source ranges do not attest image provenance.
+Commit subjects are rendered as bounded inline code, so source Markdown and
+mentions do not become active formatting. The HTTP runner's 2 MiB response limit
+also applies; unusually large comparisons can yield the unavailable fallback.
+
+MintMaker Rings 0–4 are the first callers. Other components opt in by supplying
+their own verified source repository and old/new revisions; no image-name-to-
+repository guessing is performed.
 
 ## Limits and troubleshooting
 

@@ -224,3 +224,45 @@ successful cluster rollout.
 Rollback the onboarding by reverting its repository change. Reverting Kargo
 configuration does not undo already merged infra-deployments promotion PRs;
 revert those separately when restoring a deployed version.
+
+## Promotion PR changelogs
+
+Install the Kargo GitHub App on the **target repository**
+`redhat-appstudio/infra-deployments` before running a promotion. For an existing
+GitHub App installation restricted to selected repositories, add that repository
+to the installation used by Kargo. It needs Contents write and Pull requests
+write for publication, plus Checks read and Commit statuses read for CI polling.
+See the [production Git credentials](../../platform/credentials/README.md#redhat-appstudio-repository-credentials).
+
+Each ring calls `github-commit-changelog` once before publication. The
+preparation task supplies all three source ranges for the PR description:
+
+| Image | Source repository |
+|---|---|
+| `quay.io/konflux-ci/mintmaker` | `konflux-ci/mintmaker` |
+| `quay.io/konflux-ci/mintmaker-renovate-image` | `konflux-ci/mintmaker-renovate-image` |
+| `quay.io/konflux-ci/mintmaker-schedule-calculator` | `konflux-ci/mintmaker-schedule-calculator` |
+
+The separate `konflux-ci` Git credential needs Contents read on the source
+repositories above. If it uses a GitHub App, include each source repository in
+that installation.
+
+Each comparison uses that ring's previous image `newTag` from Git and the
+independently selected Freight image tag. A previous digest takes precedence
+over a tag and leaves the source baseline unknown; `latest`, missing tags and
+other non-SHA tags also yield an explicit unavailable note. Controller manifest
+refs are not substituted for image provenance.
+
+Lists show up to 20 linked commits and a GitHub comparison link. Rollback and
+diverged histories link to the net file diff. GitHub lookup failures leave a
+visible unavailable note without changing promotion/verification policy.
+`origin-cli` has version tags rather than source SHA tags, and the previous
+shared-base snapshot has no recorded immutable source revision: their changes
+remain in the existing PR summary/table, without an inferred commit list.
+
+Reusing an open PR authored by the Kargo bot refreshes its generated body after
+checking that the PR points to the just-published commit. A terminal refresh
+failure can mark the promotion as errored after the PR has been published. Put
+discussion in comments so it survives body refreshes.
+See the [shared task contract](../../shared/promotion-tasks/README.md#reusable-source-commit-changelog)
+for reuse, API limits and refresh behavior.

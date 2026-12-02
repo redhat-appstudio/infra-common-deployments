@@ -1,0 +1,112 @@
+---
+# Informational only: this task never authorizes publication, CI or merge.
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: github-commit-changelog
+spec:
+  vars:
+    # Each source supplies a title, GitHub owner/repository and two source SHAs.
+    - name: sources
+      value: ${{ [] }}
+  steps:
+    - uses: http
+      as: compare-1
+      vars:
+        - name: source
+          value: >-
+            ${{ len(vars.sources) > 0 ? vars.sources[0] : nil }}
+      if: &compare-needed >-
+        ${{ type(vars.source) == 'map'
+        && type(vars.source.repository) == 'string'
+        && type(vars.source.previousSHA) == 'string' && type(vars.source.proposedSHA) == 'string'
+        && vars.source.repository matches '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$'
+        && vars.source.previousSHA matches '^[0-9a-f]{40}$'
+        && vars.source.proposedSHA matches '^[0-9a-f]{40}$'
+        && vars.source.previousSHA != vars.source.proposedSHA }}
+      continueOnError: true
+      retry: &compare-retry
+        timeout: 1m
+        errorThreshold: 2
+      config: &compare-config
+        method: GET
+        url: https://api.github.com/repos/${{ vars.source.repository }}/compare/${{ vars.source.previousSHA }}...${{ vars.source.proposedSHA }}?per_page=20&page=1
+        headers: >-
+          ${{ let token = repoCredentials('https://github.com/' + vars.source.repository + '.git', 'git')?.Password ?? '';
+          let accept = {name: 'Accept', value: 'application/vnd.github+json'};
+          token == '' ? [accept] : [accept, {name: 'Authorization', value: 'Bearer ' + token}] }}
+        timeout: 20s
+        successExpression: response.status == 200
+        failureExpression: response.status != 200
+        outputs:
+          # Validate the payload in the output so an unexpected HTTP 200 does not poll.
+          - name: comparison
+            fromExpression: >-
+              let body = response.body;
+              type(body) == 'map' && type(body.base_commit) == 'map' && body.base_commit.sha == ${{ quote(vars.source.previousSHA) }}
+              && body?.status in ['ahead', 'behind', 'diverged', 'identical']
+              && type(body?.total_commits) in ['int', 'float'] && body.total_commits >= 0
+              && type(body?.commits) == 'array' && len(body.commits) <= 20
+              && all(body.commits, {type(#) == 'map' && type(#.sha) == 'string' && #.sha matches '^[0-9a-f]{40}$'
+                && type(#.commit) == 'map' && type(#.commit.message) == 'string'})
+              ? {direction: body.status, total: body.total_commits, commits: map(body.commits, {
+                  let chars = split(replace(replace(split(#.commit.message, '\n')[0], '`', "'"), '\r', ' '), '');
+                  {sha: #.sha, subject: join(chars[0:min(160, len(chars))], '')}
+                })}
+              : nil
+    - uses: http
+      as: compare-2
+      vars:
+        - name: source
+          value: >-
+            ${{ len(vars.sources) > 1 ? vars.sources[1] : nil }}
+      if: *compare-needed
+      continueOnError: true
+      retry: *compare-retry
+      config: *compare-config
+    - uses: http
+      as: compare-3
+      vars:
+        - name: source
+          value: >-
+            ${{ len(vars.sources) > 2 ? vars.sources[2] : nil }}
+      if: *compare-needed
+      continueOnError: true
+      retry: *compare-retry
+      config: *compare-config
+    - uses: compose-output
+      as: result
+      if: ${{ len(vars.sources) > 0 }}
+      config:
+        markdown: >-
+          ${{ let comparisons = [
+            task.outputs['compare-1']?.comparison,
+            task.outputs['compare-2']?.comparison,
+            task.outputs['compare-3']?.comparison
+          ];
+          '## Source commit changelog\n\n' + join(map(vars.sources[0:min(len(vars.sources), 3)], {
+            let source = #;
+            let comparison = comparisons[#index];
+            let baseURL = 'https://github.com/' + string(source.repository);
+            let previous = source.previousSHA;
+            let proposed = source.proposedSHA;
+            let valid = type(source.repository) == 'string' && type(previous) == 'string' && type(proposed) == 'string'
+              && source.repository matches '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$'
+              && previous matches '^[0-9a-f]{40}$' && proposed matches '^[0-9a-f]{40}$';
+            '### ' + string(source.title) + ' — ' + string(source.repository) + '\n' +
+            (!valid ? 'Commit changelog unavailable: requires a GitHub owner/repository and two full source commit SHAs (tags or digests cannot be inferred).'
+            : previous == proposed ? 'No source changes (`' + proposed[0:12] + '`).'
+            : '[Compare ' + previous[0:12] + '...' + proposed[0:12] + '](' + baseURL + '/compare/' + previous + '...' + proposed + ')\n\n'
+            + (comparison == nil
+            ? 'Commit list unavailable: GitHub comparison failed or returned an unsupported response; inspect the comparison link.'
+            : comparison.direction == 'behind'
+            ? 'Rollback: proposed revision is behind the previous revision. [View net file changes](' + baseURL + '/compare/' + previous + '..' + proposed + ').'
+            : comparison.direction == 'diverged'
+            ? 'Diverged history. [View net file changes](' + baseURL + '/compare/' + previous + '..' + proposed + ').'
+            : comparison.direction == 'identical'
+            ? 'GitHub reports identical revisions.'
+            : string(comparison.total) + ' source commits; showing ' + string(len(comparison.commits)) + ' (oldest first).\n'
+            + join(map(comparison.commits, {'- [`' + #.sha[0:12] + '`](' + baseURL + '/commit/' + #.sha + ') `' + #.subject + '`'}), '\n')
+            + (comparison.total > len(comparison.commits) ? '\n\nList truncated; view the GitHub comparison.' : '')))
+          }), '\n\n')
+          + '\n\nSource ranges use Git-configured and Freight revisions. They do not attest image provenance or live deployment state.' }}

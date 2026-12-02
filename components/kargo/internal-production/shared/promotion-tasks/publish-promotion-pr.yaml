@@ -40,6 +40,8 @@ spec:
       value: ${{ [] }}
     - name: prCompareURL
       value: ${{ '' }}
+    - name: prChangelog
+      value: ${{ '' }}
     - name: extraPRLabels
       value: ${{ '' }}
   steps:
@@ -129,7 +131,7 @@ spec:
 
           ${{ len(vars.prChanges) > 0 ? '| Change | Previous Git configuration | Proposed | File |\n|---|---|---|---|\n' + join(map(vars.prChanges, {'| ' + replace(replace(replace(replace(string(#.kind), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + ' | `' + replace(replace(replace(replace(string(#.previous), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + '` | `' + replace(replace(replace(replace(string(#.proposed), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + '` | `' + replace(replace(replace(replace(string(#.path), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + '` |'}), '\n') : '' }}
 
-          ${{ vars.prCompareURL != '' ? '[Compare configured manifest refs](' + vars.prCompareURL + ')' : '' }}
+          ${{ vars.prCompareURL != '' ? '[Compare configured manifest refs](' + vars.prCompareURL + ')' : '' }}${{ vars.prChangelog != '' ? '\n\n' + vars.prChangelog : '' }}
 
           ${{ vars.mergeMode == 'auto' ? 'Merges automatically after required checks pass.' : 'Requires manual merge after required checks pass.' }}${{ vars.skipProwChecks == 'true' ? '' : ' Prow is required.' }}
 
