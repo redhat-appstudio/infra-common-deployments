@@ -44,7 +44,8 @@ or template available; each Stage explicitly selects what it uses. See the
 | [kargo-konflux-monitoring](projects/kargo-konflux-monitoring/) | Reserved project; shared definitions only, no components currently |
 | [kargo-konflux-pulp](projects/kargo-konflux-pulp/) | Pulp access controller |
 | [kargo-konflux-mintmaker](projects/kargo-konflux-mintmaker/) | MintMaker controller, Renovate, schedule calculator and OpenShift CLI |
-| [kargo-konflux-vanguard](projects/kargo-konflux-vanguard/) | Proxy, notification, crossplane and related components |
+| [kargo-konflux-vanguard](projects/kargo-konflux-vanguard/) | Proxy, crossplane and related components |
+| [kargo-prodsec-spog](projects/kargo-prodsec-spog/) | Notification Controller |
 
 [projects/kustomization.yaml](projects/kustomization.yaml) is the deployed project
 index. Domain projects keep namespace, Project, promotion policies and RBAC in

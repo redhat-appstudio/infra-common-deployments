@@ -128,6 +128,21 @@ subjects:
     name: kargo-shard-staging
     namespace: kargo
 ---
+# --- kargo-prodsec-spog ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kargo-shard-staging-project-access
+  namespace: kargo-prodsec-spog
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kargo-shard-staging-project-access
+subjects:
+  - kind: ServiceAccount
+    name: kargo-shard-staging
+    namespace: kargo
+---
 # --- kargo-konflux-monitoring ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

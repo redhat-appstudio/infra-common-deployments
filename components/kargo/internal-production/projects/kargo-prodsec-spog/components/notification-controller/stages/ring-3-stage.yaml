@@ -2,11 +2,11 @@
 apiVersion: kargo.akuity.io/v1alpha1
 kind: Stage
 metadata:
-  name: ring-4-notification-controller
+  name: ring-3-notification-controller
   labels:
     konflux-environment: production
   annotations:
-    kargo.akuity.io/color: purple
+    kargo.akuity.io/color: red
 spec:
   shard: infra-deployments-production
   requestedFreight:
@@ -15,8 +15,8 @@ spec:
         name: notification-controller
       sources:
         stages:
-          - ring-3-notification-controller
-        requiredSoakTime: 72h0m0s
+          - ring-2-notification-controller
+        requiredSoakTime: 24h0m0s
   promotionTemplate:
     spec:
       vars:
@@ -27,7 +27,7 @@ spec:
         - name: component
           value: ${{ ctx.targetFreight.origin.name }}
         - name: targetRing
-          value: ring-4
+          value: ring-3
         - name: mergeMode
           value: manual
         - name: skipProwChecks
@@ -84,7 +84,7 @@ spec:
               - kind: Freight
                 name: ${{ ctx.targetFreight.name }}
                 values:
-                  noOpRing4: ${{ outputs['publish::result'].promotionAsNoOp }}
+                  noOpRing3: ${{ outputs['publish::result'].promotionAsNoOp }}
         - task:
             name: verify-promotion-ci
           as: ci
@@ -126,6 +126,6 @@ spec:
             - name: component
               value: ${{ vars.component }}
             - name: clusters
-              value: kflux-prd-rh02
+              value: stone-prd-rh01|stone-prod-p02
             - name: tokenSecret
               value: argocd-app-reader-token
