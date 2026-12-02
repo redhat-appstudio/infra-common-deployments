@@ -1,7 +1,7 @@
 # Notification Controller promotions
 
 Notification Controller belongs to the `kargo-prodsec-spog` project. The
-`prodsec-spog` group can promote components in this project.
+`prodsec-spog` and `konflux-vanguard` groups can promote components in this project.
 
 The unchanged image Warehouse selects 40-character SHA tags from
 `quay.io/konflux-ci/notification-service`. Ring 0 remains a compose-output
