@@ -18,3 +18,15 @@ patches:
       group: argoproj.io
       version: v1alpha1
       kind: ApplicationSet
+  - target:
+      group: argoproj.io
+      version: v1alpha1
+      kind: ApplicationSet
+      name: monitoring-workload-blackbox
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/source/repoURL
+        value: https://github.com/redhat-appstudio/internal-infra-deployments.git
+      - op: replace
+        path: /spec/template/spec/source/path
+        value: components/monitoring/blackbox-exporter/staging/private/kflux-c-stg-i01/roks-api
