@@ -234,8 +234,8 @@ to the installation used by Kargo. It needs Contents write and Pull requests
 write for publication, plus Checks read and Commit statuses read for CI polling.
 See the [production Git credentials](../../platform/credentials/README.md#redhat-appstudio-repository-credentials).
 
-Rings 0–4 call the shared `github-commit-changelog` task before publication and
-include separate source commit lists for:
+Each ring calls `github-commit-changelog` once before publication. The
+preparation task supplies all three source ranges for the PR description:
 
 | Image | Source repository |
 |---|---|

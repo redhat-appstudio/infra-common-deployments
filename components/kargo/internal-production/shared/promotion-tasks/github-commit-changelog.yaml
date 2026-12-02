@@ -6,33 +6,33 @@ metadata:
   name: github-commit-changelog
 spec:
   vars:
-    # GitHub owner/repository, not a URL. Both revisions must be source SHAs.
-    - name: repository
-      value: unknown
-    - name: previousSHA
-      value: unknown
-    - name: proposedSHA
-      value: unknown
+    # Each source supplies a title, GitHub owner/repository and two source SHAs.
+    - name: sources
+      value: ${{ [] }}
   steps:
-    - uses: compose-output
-      as: inputs
-      config:
-        valid: >-
-          ${{ type(vars.repository) == 'string' && type(vars.previousSHA) == 'string' && type(vars.proposedSHA) == 'string'
-          && vars.repository matches '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$'
-          && vars.previousSHA matches '^[0-9a-f]{40}$' && vars.proposedSHA matches '^[0-9a-f]{40}$' }}
     - uses: http
-      as: compare
-      if: ${{ task.outputs['inputs']?.valid == true && vars.previousSHA != vars.proposedSHA }}
+      as: compare-1
+      vars:
+        - name: source
+          value: >-
+            ${{ len(vars.sources) > 0 ? vars.sources[0] : nil }}
+      if: &compare-needed >-
+        ${{ type(vars.source) == 'map'
+        && type(vars.source.repository) == 'string'
+        && type(vars.source.previousSHA) == 'string' && type(vars.source.proposedSHA) == 'string'
+        && vars.source.repository matches '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$'
+        && vars.source.previousSHA matches '^[0-9a-f]{40}$'
+        && vars.source.proposedSHA matches '^[0-9a-f]{40}$'
+        && vars.source.previousSHA != vars.source.proposedSHA }}
       continueOnError: true
-      retry:
+      retry: &compare-retry
         timeout: 1m
         errorThreshold: 2
-      config:
+      config: &compare-config
         method: GET
-        url: https://api.github.com/repos/${{ vars.repository }}/compare/${{ vars.previousSHA }}...${{ vars.proposedSHA }}?per_page=20&page=1
+        url: https://api.github.com/repos/${{ vars.source.repository }}/compare/${{ vars.source.previousSHA }}...${{ vars.source.proposedSHA }}?per_page=20&page=1
         headers: >-
-          ${{ let token = repoCredentials('https://github.com/' + vars.repository + '.git', 'git')?.Password ?? '';
+          ${{ let token = repoCredentials('https://github.com/' + vars.source.repository + '.git', 'git')?.Password ?? '';
           let accept = {name: 'Accept', value: 'application/vnd.github+json'};
           token == '' ? [accept] : [accept, {name: 'Authorization', value: 'Bearer ' + token}] }}
         timeout: 20s
@@ -43,7 +43,7 @@ spec:
           - name: comparison
             fromExpression: >-
               let body = response.body;
-              type(body) == 'map' && type(body.base_commit) == 'map' && body.base_commit.sha == ${{ quote(vars.previousSHA) }}
+              type(body) == 'map' && type(body.base_commit) == 'map' && body.base_commit.sha == ${{ quote(vars.source.previousSHA) }}
               && body?.status in ['ahead', 'behind', 'diverged', 'identical']
               && type(body?.total_commits) in ['int', 'float'] && body.total_commits >= 0
               && type(body?.commits) == 'array' && len(body.commits) <= 20
@@ -54,26 +54,59 @@ spec:
                   {sha: #.sha, subject: join(chars[0:min(160, len(chars))], '')}
                 })}
               : nil
+    - uses: http
+      as: compare-2
+      vars:
+        - name: source
+          value: >-
+            ${{ len(vars.sources) > 1 ? vars.sources[1] : nil }}
+      if: *compare-needed
+      continueOnError: true
+      retry: *compare-retry
+      config: *compare-config
+    - uses: http
+      as: compare-3
+      vars:
+        - name: source
+          value: >-
+            ${{ len(vars.sources) > 2 ? vars.sources[2] : nil }}
+      if: *compare-needed
+      continueOnError: true
+      retry: *compare-retry
+      config: *compare-config
     - uses: compose-output
       as: result
+      if: ${{ len(vars.sources) > 0 }}
       config:
         markdown: >-
-          ${{ let comparison = task.outputs['compare']?.comparison;
-          let comparisonURL = 'https://github.com/' + string(vars.repository) + '/compare/';
-          task.outputs['inputs']?.valid != true
-          ? 'Commit changelog unavailable: requires a GitHub owner/repository and two full source commit SHAs (tags or digests cannot be inferred).'
-          : vars.previousSHA == vars.proposedSHA
-          ? 'No source changes (`' + vars.proposedSHA[0:12] + '`).'
-          : '[Compare ' + vars.previousSHA[0:12] + '...' + vars.proposedSHA[0:12] + '](' + comparisonURL + vars.previousSHA + '...' + vars.proposedSHA + ')\n\n'
-          + (status('compare') != 'Succeeded' || comparison == nil
-          ? 'Commit list unavailable: GitHub comparison failed or returned an unsupported response; inspect the comparison link.'
-          : comparison.direction == 'behind'
-          ? 'Rollback: proposed revision is behind the previous revision. [View net file changes](' + comparisonURL + vars.previousSHA + '..' + vars.proposedSHA + ').'
-          : comparison.direction == 'diverged'
-          ? 'Diverged history. [View net file changes](' + comparisonURL + vars.previousSHA + '..' + vars.proposedSHA + ').'
-          : comparison.direction == 'identical'
-          ? 'GitHub reports identical revisions.'
-          : string(comparison.total) + ' source commits; showing ' + string(len(comparison.commits)) + ' (oldest first).\n'
-          + join(map(comparison.commits, {'- [`' + #.sha[0:12] + '`](https://github.com/' + vars.repository + '/commit/' + #.sha + ') `'
-          + #.subject + '`'}), '\n')
-          + (comparison.total > len(comparison.commits) ? '\n\nList truncated; view the GitHub comparison.' : '')) }}
+          ${{ let comparisons = [
+            task.outputs['compare-1']?.comparison,
+            task.outputs['compare-2']?.comparison,
+            task.outputs['compare-3']?.comparison
+          ];
+          '## Source commit changelog\n\n' + join(map(vars.sources[0:min(len(vars.sources), 3)], {
+            let source = #;
+            let comparison = comparisons[#index];
+            let baseURL = 'https://github.com/' + string(source.repository);
+            let previous = source.previousSHA;
+            let proposed = source.proposedSHA;
+            let valid = type(source.repository) == 'string' && type(previous) == 'string' && type(proposed) == 'string'
+              && source.repository matches '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$'
+              && previous matches '^[0-9a-f]{40}$' && proposed matches '^[0-9a-f]{40}$';
+            '### ' + string(source.title) + ' — ' + string(source.repository) + '\n' +
+            (!valid ? 'Commit changelog unavailable: requires a GitHub owner/repository and two full source commit SHAs (tags or digests cannot be inferred).'
+            : previous == proposed ? 'No source changes (`' + proposed[0:12] + '`).'
+            : '[Compare ' + previous[0:12] + '...' + proposed[0:12] + '](' + baseURL + '/compare/' + previous + '...' + proposed + ')\n\n'
+            + (comparison == nil
+            ? 'Commit list unavailable: GitHub comparison failed or returned an unsupported response; inspect the comparison link.'
+            : comparison.direction == 'behind'
+            ? 'Rollback: proposed revision is behind the previous revision. [View net file changes](' + baseURL + '/compare/' + previous + '..' + proposed + ').'
+            : comparison.direction == 'diverged'
+            ? 'Diverged history. [View net file changes](' + baseURL + '/compare/' + previous + '..' + proposed + ').'
+            : comparison.direction == 'identical'
+            ? 'GitHub reports identical revisions.'
+            : string(comparison.total) + ' source commits; showing ' + string(len(comparison.commits)) + ' (oldest first).\n'
+            + join(map(comparison.commits, {'- [`' + #.sha[0:12] + '`](' + baseURL + '/commit/' + #.sha + ') `' + #.subject + '`'}), '\n')
+            + (comparison.total > len(comparison.commits) ? '\n\nList truncated; view the GitHub comparison.' : '')))
+          }), '\n\n')
+          + '\n\nSource ranges use Git-configured and Freight revisions. They do not attest image provenance or live deployment state.' }}

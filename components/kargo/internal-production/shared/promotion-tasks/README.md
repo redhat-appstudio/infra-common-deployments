@@ -290,24 +290,19 @@ response head against the pushed commit after updating the body.
 
 ### Reusable source commit changelog
 
-`github-commit-changelog` accepts `repository` (`owner/repository` on GitHub.com),
-`previousSHA`, and `proposedSHA`. It returns `result.markdown`, ready to pass to
-`publish-promotion-pr` as `prChangelog`. Call it once per independently versioned
-source repository, after preparation captures the old revision and before
-publication. For example, in a Stage:
+`github-commit-changelog` accepts a `sources` list with up to three entries.
+Each entry supplies a `title`, a GitHub `repository` in `owner/repository`
+form, and the source revisions `previousSHA` and `proposedSHA`. The promotion
+preparation task can assemble this list once for every ring. The changelog task
+returns the complete Markdown section as `result.markdown`.
 
 ```yaml
 - task:
     name: github-commit-changelog
   as: changelog
   vars:
-    - name: repository
-      value: konflux-ci/mintmaker
-    - name: previousSHA
-      value: ${{ quote(outputs['promote::result']?.previousControllerSHA ?? '') }}
-    - name: proposedSHA
-      value: >-
-        ${{ quote(outputs['promote::result']?.prepared == 'yes' ? (imageFrom('quay.io/konflux-ci/mintmaker')?.Tag ?? '') : '') }}
+    - name: sources
+      value: ${{ outputs['promote::result']?.changelogSources ?? [] }}
 # Add to the existing publish-promotion-pr task's vars:
 # - name: prChangelog
 #   value: ${{ outputs['changelog::result']?.markdown ?? '' }}
