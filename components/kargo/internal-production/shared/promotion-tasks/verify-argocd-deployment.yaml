@@ -75,8 +75,10 @@ spec:
         == '' || any(split(vars.clusters, '|'), {!(# matches '^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$')}) || len(uniq(split(vars.clusters, '|'))) !=
         len(split(vars.clusters, '|')) || len(split(vars.clusters, '|')) > 15 }}
       config:
-        message: Readiness requires a confirmed revision, component prefix and 1–15 unique pipe-separated cluster names (no regex, spaces or empty
-          entries).
+        message: >-
+          ${{ vars.mergeConfirmed != 'yes' || vars.commitSHA == ''
+          ? 'Readiness cannot start without a confirmed promotion revision from the merge task.'
+          : 'Readiness requires a component prefix and 1–15 unique pipe-separated cluster names (no regex, spaces or empty entries).' }}
 
     - uses: compose-output
       as: readiness-start
@@ -137,7 +139,7 @@ spec:
 
     - uses: http
       as: verify-healthy
-      if: ${{ status('wait-for-sync') != 'Succeeded' && vars.githubRepo != '' }}
+      if: ${{ status('readiness-start') == 'Succeeded' && status('wait-for-sync') != 'Succeeded' && vars.githubRepo != '' }}
       retry:
         timeout: 2m
         errorThreshold: 2
@@ -224,7 +226,7 @@ spec:
 
     - uses: fail
       as: require-verification
-      if: ${{ status('wait-for-sync') != 'Succeeded' && status('verify-ancestry') != 'Succeeded' }}
+      if: ${{ status('readiness-start') == 'Succeeded' && status('wait-for-sync') != 'Succeeded' && status('verify-ancestry') != 'Succeeded' }}
       config:
         message: ArgoCD sync verification failed and ancestry fallback was not available or did not pass.
 

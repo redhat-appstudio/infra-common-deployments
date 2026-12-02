@@ -86,6 +86,7 @@ spec:
       if: ${{ status('validate-config') == 'Skipped' && vars.promotionAsNoOp == 'no' && vars.mergeMode == 'manual' }}
       retry:
         timeout: 168h
+        errorThreshold: 5
       uses: git-wait-for-pr
     # Check that the native step returned the merge of the tested head and base.
     - as: verify-merged
