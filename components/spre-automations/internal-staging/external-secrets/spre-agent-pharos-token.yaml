@@ -1,0 +1,27 @@
+---
+# The harness mounts this Secret as a file. The Pharos server keeps reading the
+# same Vault value from pharos-secrets as an env var: two Secrets, one token.
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: spre-agent-pharos-token
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  data:
+    - secretKey: token
+      remoteRef:
+        conversionStrategy: Default
+        decodingStrategy: None
+        key: staging/spre/pharos-token
+        metadataPolicy: None
+        property: LUMINO_HTTP_TOKEN
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: appsre-stonesoup-vault
+  target:
+    creationPolicy: Owner
+    deletionPolicy: Delete
+    name: spre-agent-pharos-token
