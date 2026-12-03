@@ -151,6 +151,13 @@ spec:
         && task.outputs['read-rendered-images'].valid == true }}
       config:
         prepared: 'yes'
+        changelogSources:
+          - title: Image RBAC Proxy
+            repository: konflux-ci/image-rbac-proxy
+            previousSHA: >-
+              ${{ let ref = find(task.outputs['read-previous'].resources, {# startsWith task.outputs['manifest-source'].prefix});
+              quote(split(ref, '?ref=')[1]) }}
+            proposedSHA: ${{ quote(imageFrom(vars.proxyImageRepoURL).Tag) }}
         prSummary: |
           Update the proxy image and upstream deployment manifests together to source revision ${{ imageFrom(vars.proxyImageRepoURL).Tag }} in ${{ vars.targetRing }}.
           ${{ vars.targetRing == 'ring-0' ? 'Update the Ring 0 Quay Memcached override to ' + imageFrom(vars.memcachedImageRepoURL).Tag + '.' : 'Memcached remains controlled by the selected upstream manifests; this ring does not use the Ring 0 override.' }}

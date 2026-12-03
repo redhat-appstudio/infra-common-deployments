@@ -310,9 +310,11 @@ returns the complete Markdown section as `result.markdown`.
 
 The task uses GitHub's compare API through Kargo's native `http` step. Kargo
 uses a matching Git credential for the source repository when configured.
-MintMaker uses the existing `konflux-ci` credential. Private source repositories
-require Contents read. Without a matching credential, the request is anonymous
-and subject to GitHub's public API rate limit.
+MintMaker and Image RBAC Proxy use the existing `konflux-ci` credential. When
+that credential matches a source repository, its GitHub App installation needs
+access to the repository with Contents read. This applies to public repositories
+such as `konflux-ci/image-rbac-proxy` as well. Without a matching credential, the
+request is anonymous and subject to GitHub's public API rate limit.
 
 The task makes one comparison request per changed, valid pair, with a one-minute
 retry budget for transport errors. It shows the first 20 commits in chronological
