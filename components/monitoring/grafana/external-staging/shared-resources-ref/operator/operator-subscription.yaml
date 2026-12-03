@@ -21,10 +21,7 @@ spec:
       requests:
         cpu: 400m
         memory: 512Mi
-  # Workaround for the bug in the operator: https://github.com/grafana/grafana-operator/issues/2552
-  installPlanApproval: Manual
+  installPlanApproval: Automatic
   name: grafana-operator
   source: community-operators
   sourceNamespace: openshift-marketplace
-  startingCSV: grafana-operator.v5.21.2
-
