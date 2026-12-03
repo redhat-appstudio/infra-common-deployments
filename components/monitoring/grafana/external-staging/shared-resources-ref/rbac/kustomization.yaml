@@ -4,9 +4,6 @@ kind: Kustomization
 resources:
   - all-access-appstudio-grafana-rb.yaml
   - all-access-appstudio-grafana-role.yaml
-  - approve-installplan-rb.yaml
-  - approve-installplan-role.yaml
-  - approve-installplan-sa.yaml
   - cluster-monitoring-view-grafana-crb.yaml
   - disable-leader-elect-rb.yaml
   - disable-leader-elect-role.yaml
