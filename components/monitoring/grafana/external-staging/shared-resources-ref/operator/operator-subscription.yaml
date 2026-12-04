@@ -12,7 +12,7 @@ spec:
   channel: v5
   config:
     env:
-    - name: ENABLE_LEADER_ELECTION    # Staging: Disable leader election and tune operator via Subscription env vars
+    - name: ENABLE_LEADER_ELECTION
       value: 'false'
     resources:
       limits:
