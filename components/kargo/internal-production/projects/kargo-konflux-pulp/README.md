@@ -54,7 +54,7 @@ for both ArgoCD readiness and Kanary. The deployment inventory is unchanged.
 The project reuses shared Git and Kanary credentials and the replicated staging
 ArgoCD reader token. Its production ArgoCD reader uses the existing shared
 ClusterRole. Project RBAC follows the maintained domain-project pattern,
-including the `konflux-pulp` OIDC group for promoter access and existing
+including the `pulp-services-infra` OIDC group for promoter access and existing
 DevProd/infra administration. Confirm that group is supplied by the identity
 provider when testing team access. Staging-shard access and promotion-cleaner
 registration are included.
