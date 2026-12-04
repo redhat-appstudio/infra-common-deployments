@@ -18,14 +18,73 @@ spec:
     - uses: fail
       as: validate-bundle
       if: >-
-        ${{ ctx.targetFreight.origin.name != 'external-secrets-operator' || vars.component != ctx.targetFreight.origin.name ||
+        ${{ (freightMetadata(ctx.targetFreight.name)?.chartImageVersionMismatch ?? 'no') == 'yes' ||
+        ctx.targetFreight.origin.name != 'external-secrets-operator' || vars.component != ctx.targetFreight.origin.name ||
         vars.targetRing not in ['ring-1', 'ring-2', 'ring-3', 'ring-4'] ||
-        !(commitFrom(vars.repoURL).ID matches '^[0-9a-f]{40}$') || !(imageFrom(vars.imageRepoURL).Tag matches '^[0-9a-f]{40}$') }}
+        !(commitFrom(vars.repoURL).ID matches '^[0-9a-f]{40}$') || !(imageFrom(vars.imageRepoURL).Tag matches '^[0-9a-f]{40}-linux-x86-64$') }}
       config:
-        message: Expected external-secrets-operator Freight containing a Git commit and a SHA-tagged image, targeting Ring 1–4.
+        message: "Expected an external-secrets-operator Freight containing a Git commit and a SHA-tagged image, without a chartImageVersionMismatch = true,
+          targeting Ring 1–4."
+    - uses: fail
+      as: validate-image-version
+      if: >-
+        ${{ status('validate-bundle') == 'Skipped' &&
+        (get(imageFrom(vars.imageRepoURL).Annotations, 'version') ?? '') == '' }}
+      config:
+        message: >-
+          Image ${{ vars.imageRepoURL }}:${{ imageFrom(vars.imageRepoURL).Tag }} has no 'version' annotation; cannot determine the upstream ESO version.
+    # Strip the random '-<suffix>' from the version annotation, and validate the format is now v#.#.#.
+    - uses: compose-output
+      as: parse-image-version
+      if: ${{ status('validate-image-version') == 'Skipped' && status('validate-bundle') == 'Skipped' }}
+      config:
+        version: ${{ quote(split(imageFrom(vars.imageRepoURL).Annotations['version'], '-')[0]) }}
+    - uses: fail
+      as: validate-parsed-version
+      if: >-
+        ${{ status('parse-image-version') == 'Succeeded' &&
+        !(task.outputs['parse-image-version'].version matches '^v[0-9]+[.][0-9]+[.][0-9]+$') }}
+      config:
+        message: >-
+          Parsed ESO version '${{ task.outputs['parse-image-version'].version }}' from image annotation
+          '${{ imageFrom(vars.imageRepoURL).Annotations['version'] }}' is not in the expected v#.#.# format.
+    # Block the promotion of freight whose upstream image version doesn't match the chart's version.
+    # -- Get the freight's chart version.
+    - uses: yaml-parse
+      as: read-freight-chart
+      if: ${{ status('parse-image-version') == 'Succeeded' && status('validate-parsed-version') == 'Skipped' }}
+      config:
+        path: ${{ vars.freightPath }}/components/${{ vars.component }}/base/external-secrets/Chart.yaml
+        outputs:
+          - name: version
+            fromExpression: string(version)
+    # -- Mark the freight if the versions don't match; must be done before failing since
+    # -- 'fail' ends the promotion immediately.
+    - uses: set-metadata
+      as: mark-chart-image-mismatch
+      if: >-
+        ${{ status('read-freight-chart') == 'Succeeded' &&
+        quote(task.outputs['read-freight-chart'].version) != 'v' + quote(task.outputs['parse-image-version'].version) }}
+      config:
+        updates:
+          - kind: Freight
+            name: ${{ ctx.targetFreight.name }}
+            values:
+              chartImageVersionMismatch: "yes"
+    - uses: fail
+      as: validate-chart-matches-image
+      if: ${{ status('mark-chart-image-mismatch') == 'Succeeded' }}
+      config:
+        message: >-
+          Image is ESO ${{ task.outputs['parse-image-version'].version }} but the chart vendored in
+          components/external-secrets-operator/base is ${{ task.outputs['read-freight-chart'].version }}.
+          Edit the matching chart(s) (templates and CRDs) in `base/external-secrets/`; the next Freight will promote.
+    # Read previous values to be used in PR details
     - uses: yaml-parse
       as: read-previous-chart
-      if: ${{ status('validate-bundle') == 'Skipped' }}
+      if: >-
+        ${{ status('validate-parsed-version') == 'Skipped' && status('parse-image-version') == 'Succeeded' &&
+        status('validate-chart-matches-image') == 'Skipped' }}
       config:
         path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/base-snapshot/external-secrets/Chart.yaml
         outputs:
@@ -43,17 +102,17 @@ spec:
               image == nil ? 'Chart/values defaults (no image override)' :
               (image.newName ?? image.name) + (image.digest != nil ? '@' + image.digest : ':' + string(image.newTag))
     - uses: yaml-parse
-      as: read-freight-chart
+      as: read-prev-image-tag
       if: ${{ status('read-previous-image') == 'Succeeded' }}
       config:
-        path: ${{ vars.freightPath }}/components/${{ vars.component }}/base/external-secrets/Chart.yaml
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/values.yaml
         outputs:
-          - name: version
-            fromExpression: string(version)
+          - name: imageTag
+            fromExpression: string(image.tag)
     # Remove deleted manifests too; copy only from the selected Freight checkout.
     - uses: delete
       as: delete-old-base-snapshot
-      if: ${{ status('read-freight-chart') == 'Succeeded' }}
+      if: ${{ status('read-prev-image-tag') == 'Succeeded' }}
       config:
         path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/base-snapshot
     - uses: copy
@@ -62,8 +121,8 @@ spec:
       config:
         inPath: ${{ vars.freightPath }}/components/${{ vars.component }}/base
         outPath: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/base-snapshot
-    # All three chart Deployments use this upstream image name. Preserve the
-    # chart match key while pinning manager, webhook and cert-controller to Quay.
+    # All three chart Deployments use this upstream image name. Preserve the chart match key while pinning manager,
+    # webhook and cert-controller to Quay.
     - uses: kustomize-set-image
       as: update-image
       if: ${{ status('copy-freight-manifests') == 'Succeeded' }}
@@ -73,12 +132,24 @@ spec:
           - image: ${{ vars.chartImageRepoURL }}
             newName: ${{ vars.imageRepoURL }}
             tag: ${{ quote(imageFrom(vars.imageRepoURL).Tag) }}
+    # Update ESO version in values.yaml
+    - uses: yaml-update
+      as: update-values-image-tag
+      if: >-
+        ${{ status('parse-image-version') == 'Succeeded' && status('validate-parsed-version') == 'Skipped' }}
+      config:
+        path: ${{ vars.srcPath }}/components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/values.yaml
+        updates:
+          - key: image.tag
+            value: ${{ quote(task.outputs['parse-image-version'].version) }}
+    # Create PR output
     - uses: compose-output
       as: result
       if: >-
-        ${{ status('validate-bundle') == 'Skipped' && status('read-previous-chart') == 'Succeeded' &&
-        status('read-previous-image') == 'Succeeded' && status('read-freight-chart') == 'Succeeded' &&
-        status('delete-old-base-snapshot') == 'Succeeded' && status('copy-freight-manifests') == 'Succeeded' && status('update-image') == 'Succeeded' }}
+        ${{ status('validate-bundle') == 'Skipped' && status('validate-image-version') == 'Skipped' && status('read-previous-chart') == 'Succeeded' &&
+        status('read-previous-image') == 'Succeeded' && status('read-prev-image-tag') == 'Succeeded' &&
+        status('delete-old-base-snapshot') == 'Succeeded' && status('copy-freight-manifests') == 'Succeeded' && status('update-image') == 'Succeeded' && status('parse-image-version') == 'Succeeded' &&
+        status('validate-parsed-version') == 'Skipped' && status('update-values-image-tag') == 'Succeeded' }}
       config:
         prepared: 'yes'
         prSummary: |
@@ -86,10 +157,14 @@ spec:
 
           Manifest source: [${{ commitFrom(vars.repoURL).ID[0:12] }}](https://github.com/redhat-appstudio/infra-deployments/commit/${{ commitFrom(vars.repoURL).ID }}).
         prChanges:
-          - kind: Helm chart
+          - kind: Helm chart version
             previous: ${{ quote(task.outputs['read-previous-chart'].version) }}
-            proposed: ${{ quote(task.outputs['read-freight-chart'].version) }}
+            proposed: ${{ quote(task.outputs['parse-image-version'].version) }}
             path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/base-snapshot/external-secrets/Chart.yaml
+          - kind: Upstream image version
+            previous: ${{ quote(task.outputs['read-prev-image-tag'].imageTag) }}
+            proposed: ${{ quote(task.outputs['parse-image-version'].version) }}
+            path: components/${{ vars.component }}/rings/${{ vars.targetRing }}/base/values.yaml
           - kind: Operator image (manager, webhook and cert-controller)
             previous: ${{ quote(task.outputs['read-previous-image'].version) }}
             proposed: ${{ vars.imageRepoURL }}:${{ imageFrom(vars.imageRepoURL).Tag }}
