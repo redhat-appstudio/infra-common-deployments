@@ -14,3 +14,5 @@ resources:
   - manager
   # environment-authored: hacbs signing pipeline ConfigMaps
   - hacbs-signing-pipeline
+  # environment-authored: stale advisory MR cleanup CronJobs
+  - cronjob
