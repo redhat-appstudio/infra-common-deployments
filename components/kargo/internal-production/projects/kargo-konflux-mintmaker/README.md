@@ -116,10 +116,10 @@ used by generated PipelineRuns or add subscriptions that cannot affect them.
 | Stage | Source | Soak on predecessor | PR merge | Gate |
 |---|---|---|---|---|
 | `ring-0-mintmaker` | Warehouse | — | Automatic | Required ring-deployments conformance Prow check |
-| `ring-1-mintmaker` | Verified Ring 0 | — | Automatic | Staging Argo readiness + ~24h staging Kanary |
-| `ring-2-mintmaker` | Verified Ring 1 | — | Manual | Production Argo readiness + ~24h production Kanary |
-| `ring-3-mintmaker` | Verified Ring 2 | — | Manual | Production Argo readiness + ~24h production Kanary |
-| `ring-4-mintmaker` | Verified Ring 3 | — | Manual | Production Argo readiness + ~24h production Kanary |
+| `ring-1-mintmaker` | Verified Ring 0 | — | Automatic | Staging Argo readiness + ~4h staging Kanary |
+| `ring-2-mintmaker` | Verified Ring 1 | — | Manual | Production Argo readiness + ~4h production Kanary |
+| `ring-3-mintmaker` | Verified Ring 2 | — | Manual | Production Argo readiness + ~4h production Kanary |
+| `ring-4-mintmaker` | Verified Ring 3 | — | Manual | Production Argo readiness + ~4h production Kanary |
 
 All Rings 0–4 allow automatic promotion initiation when Freight is eligible.
 Rings 0 and 1 merge their promotion PRs automatically after required checks
@@ -130,11 +130,11 @@ existing component policy of skipping Prow while retaining the shared GitHub
 CI checks. The historical MintMaker overlay-update Tekton pipeline refers to
 removed directories and is not used as a gate.
 
-After each promotion to Rings 1–4, verification samples Kanary 36 times at
-40-minute intervals, starting after a 40-minute warm-up. The final scheduled
-sample is approximately 24 hours after verification starts; controller scheduling
-or metric-provider retries can extend that time. Up to seven failed samples are
-allowed, preserving an approximately 80% successful-sample requirement. An
+After each promotion to Rings 1–4, verification samples Kanary six times at
+40-minute intervals, starting after a 40-minute warm-up. The final sample is
+scheduled for four hours after verification starts. Controller scheduling or
+metric-provider retries can extend that time. One failed sample is allowed,
+so at least five of six samples must succeed. An
 unsuccessful verification blocks downstream promotion and can fail early.
 Successful verification makes Freight eligible for the next ring without an
 additional `requiredSoakTime`. This is a verification window for each promoted
@@ -196,12 +196,12 @@ Existing `konflux-devprod`/`konflux-infra` administration is retained. The
 `konflux-mintmaker-team` OIDC group maps to `kargo-konflux-mintmaker-promoter`, bound
 to Kargo's built-in project `kargo-promoter` Role. The same RoleBinding covers
 direct Kubernetes group access, scoped to `kargo-konflux-mintmaker`. The team can
-view project state and initiate the existing Stage promotion workflows; it
-cannot read Secrets or modify RBAC, Stage definitions, PromotionTasks,
-AnalysisTemplates or promotion policies. The team has neither `kargo-admin`
-nor `kargo-promoter-extras`; the latter permits Stage patches and would reopen
-an indirect credential-access path. Manual Freight approval and abort actions
-requiring additional privileges remain with platform operators.
+view project state and initiate the existing Stage promotion workflows. The
+project-scoped `kargo-promotion-patcher` Role also lets the team abort its
+Promotions. Kargo admission keeps Promotion specs immutable. Access to Secrets,
+RBAC, Stage definitions, PromotionTasks, AnalysisTemplates and promotion policies
+remains with platform operators, along with manual Freight approval and
+verification aborts.
 
 Platform approvers from `components/kargo/OWNERS` own this project's RBAC,
 ProjectConfig, resource entrypoints and credential-consuming workflow YAML.
