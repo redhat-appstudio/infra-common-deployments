@@ -13,9 +13,12 @@ spec:
         branch: main
         includePaths:
           - components/external-secrets-operator/base
+    # Kargo doesn't currently  support reading image tags from image manifests (those with just a SHA that
+    # bundle both arm64 & amd64). Since we currently only run amd64 (x86-64) images on our clusters, select
+    # those images so we can read the version tag.
     - image:
         repoURL: quay.io/konflux-ci/external-secrets-operator
         imageSelectionStrategy: NewestBuild
         discoveryLimit: 5
         allowTagsRegexes:
-          - ^[0-9a-f]{40}$
+          - ^[0-9a-f]{40}-linux-x86-64$
