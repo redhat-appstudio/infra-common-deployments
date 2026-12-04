@@ -65,7 +65,9 @@ spec:
                         # ── read credentials from vault secret ───────────
                         CREDENTIAL_FILE="/credentials/konflux-conformance-${CLUSTER_NAME}"
                         BOT_TOKEN=$(jq -r '.token' "${CREDENTIAL_FILE}")
-                        GITHUB_TOKEN=$(jq -r '.github_pat' /credentials/konflux-conformance-tests-credentials)
+                        # Validate before creating the run; never put the PAT in its spec.
+                        jq -e '.github_pat | type == "string" and length > 0' \
+                          /credentials/konflux-conformance-tests-credentials >/dev/null
 
                         # ── build kubeconfig for target cluster ──────────
                         printf 'apiVersion: v1\nkind: Config\nclusters:\n- cluster:\n    server: %s\n    insecure-skip-tls-verify: true\n  name: target\ncontexts:\n- context:\n    cluster: target\n    user: bot\n    namespace: %s\n  name: default\ncurrent-context: default\nusers:\n- name: bot\n  user:\n    token: %s\n' \
@@ -85,12 +87,31 @@ spec:
                         RUN_ID="conformance-${CLUSTER_NAME}-${SUFFIX}"
                         echo "[launcher] creating PipelineRun ${RUN_ID}"
 
-                        sed \
+                        RUN_UID=$(sed \
                           -e "s|__RUN_ID__|${RUN_ID}|g" \
                           -e "s|__RUNNER_NS__|${RUNNER_NAMESPACE}|g" \
                           -e "s|__APP_NS__|${APP_NAMESPACE}|g" \
-                          -e "s|__GITHUB_TOKEN__|${GITHUB_TOKEN}|g" \
-                          /template/template.yaml | kubectl create -f -
+                          /template/template.yaml | kubectl create -f - -o jsonpath='{.metadata.uid}')
+
+                        # The Pod waits for this Secret before starting the test step.
+                        # Read the PAT from its mounted file, not a command-line argument.
+                        # Owner reference removes it when the PipelineRun is deleted.
+                        if ! jq -n \
+                          --arg name "${RUN_ID}-github" \
+                          --arg namespace "${RUNNER_NAMESPACE}" \
+                          --arg owner "${RUN_ID}" \
+                          --arg uid "${RUN_UID}" \
+                          --slurpfile credentials /credentials/konflux-conformance-tests-credentials \
+                          '{apiVersion: "v1", kind: "Secret", type: "Opaque",
+                            metadata: {name: $name, namespace: $namespace,
+                              ownerReferences: [{apiVersion: "tekton.dev/v1", kind: "PipelineRun",
+                                name: $owner, uid: $uid}]},
+                            stringData: {"github-token": $credentials[0].github_pat}}' \
+                          | kubectl create -f - >/dev/null; then
+                          echo "[launcher] failed to create the GitHub credential Secret"
+                          kubectl delete pipelinerun "${RUN_ID}" -n "${RUNNER_NAMESPACE}" --ignore-not-found --wait=false --request-timeout=15s || true
+                          exit 1
+                        fi
 
                         # ── poll until PipelineRun completes ─────────────
                         echo "[launcher] polling every ${POLL_INTERVAL}s"
