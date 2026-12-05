@@ -10,7 +10,7 @@ for that exact tag to appear in the public Quay repository before making changes
 
 | Ring | Merge policy | Upstream soak | Argo CD targets |
 |---|---|---|---|
-| 0 | Automatic after GitHub checks | None | Shared base with no fixed Argo CD target list |
+| 0 | Automatic after GitHub checks | None | Shared base with no fixed Argo CD target list. The `chainsaw` validation overlay is promoted too but is not an Argo CD target |
 | 1 | Automatic after GitHub checks | None | Discovered active overlays. Currently `stone-stage-p01`, `stone-stg-rh01`, `kflux-stg-p02`, `kflux-hub-stg-01` |
 | 2 | Manual | 24h | `kflux-lw-p01`, `kflux-fedora-01`, `kflux-ocp-p01`, `kflux-osp-p01`, `kflux-prd-rh03`, `kflux-rhel-p01`, `stone-prod-p01` |
 | 3 | Manual | 48h | `stone-prd-rh01`, `stone-prod-p02` |
@@ -46,7 +46,9 @@ the GitHub `main` revision and the selected ring tree, then uses Kargo
 expressions to assemble one set of file changes. The task expects the current
 Kyverno YAML layout and fails before creating a branch if an active overlay
 is incomplete or uses a different image or chart layout. It skips empty
-spoke placeholders and prepares only the shared base in Ring 0.
+spoke placeholders. In Ring 0 it prepares the shared base and the
+`chainsaw` validation overlay, so the Kyverno used by the Chainsaw tests
+is bumped in step with the deployed one.
 
 For an evaluation, pass `targetRing`, `imageTag`, and the `chartVersion` from
 the release-pair resolver. The default `writeRemote: 'no'` returns the base

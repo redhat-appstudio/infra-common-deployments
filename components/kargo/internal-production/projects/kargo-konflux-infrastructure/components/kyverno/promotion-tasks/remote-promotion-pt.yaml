@@ -71,7 +71,7 @@ spec:
             fromExpression: |
               map(filter(response.body.data.repository.object.entries, {
                 .object?.__typename == 'Tree' &&
-                (${{ quote(vars.targetRing) }} == 'ring-0' ? .name == 'base' : .name != 'base')
+                (${{ quote(vars.targetRing) }} == 'ring-0' ? .name in ['base', 'chainsaw'] : .name != 'base')
               }), {
                 {name: .name, files: filter(.object.entries, {.name in ['kustomization.yaml', 'kyverno-helm-generator.yaml']})}
               })
