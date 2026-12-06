@@ -78,3 +78,5 @@ kustomize build <path> | kubectl apply --dry-run=client -f -
   read `skills/brainstorming-workflow.md` before making changes
 - When onboarding a new component to Kargo automated promotion,
   read `skills/kargo-onboard.md`
+
+Test CI
