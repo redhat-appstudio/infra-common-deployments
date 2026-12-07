@@ -22,6 +22,6 @@ spec:
       retention:
         days: 30
   managementState: Managed
-  storageClassName: gp3
+  storageClassName: gp3-csi
   tenants:
     mode: openshift-logging
