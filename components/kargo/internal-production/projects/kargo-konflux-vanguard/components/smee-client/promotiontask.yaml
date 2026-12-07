@@ -65,19 +65,15 @@ spec:
       config:
         inPath: ${{ vars.freightPath }}/${{ vars.componentPath }}/base
         outPath: ${{ vars.srcPath }}/${{ vars.componentPath }}/rings/${{ vars.targetRing }}/base/base-snapshot
-    # kustomize-set-image is tag XOR digest; yaml-update writes both (crossplane pattern).
+    # yaml-update digest only (newTag omitted; kustomize-set-image is tag XOR digest).
     - uses: yaml-update
       as: update-bundle-images
       if: ${{ status('copy-freight-manifests') == 'Succeeded' }}
       config:
         path: ${{ vars.srcPath }}/${{ vars.componentPath }}/rings/${{ vars.targetRing }}/base/kustomization.yaml
         updates:
-          - key: images.${{ task.outputs['read-previous'].gosmeeIndex }}.newTag
-            value: ${{ quote(imageFrom(vars.gosmeeImageRepoURL).Tag) }}
           - key: images.${{ task.outputs['read-previous'].gosmeeIndex }}.digest
             value: ${{ imageFrom(vars.gosmeeImageRepoURL).Digest }}
-          - key: images.${{ task.outputs['read-previous'].sidecarIndex }}.newTag
-            value: ${{ quote(imageFrom(vars.sidecarImageRepoURL).Tag) }}
           - key: images.${{ task.outputs['read-previous'].sidecarIndex }}.digest
             value: ${{ imageFrom(vars.sidecarImageRepoURL).Digest }}
     - uses: compose-output

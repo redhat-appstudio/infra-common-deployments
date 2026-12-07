@@ -25,8 +25,8 @@ Both rings use two worktrees from the same repository:
 - `./freight`: the exact Git commit recorded in the selected Freight.
 
 The preparation task replaces the target ring's `base-snapshot` with
-`components/smee-client/base` from `./freight`, then sets both image tags and
-digests recorded in Freight in the target ring's outer Kustomization. It emits
+`components/smee-client/base` from `./freight`, then sets image digests
+recorded in Freight in the target ring's outer Kustomization. It emits
 `prepared: 'yes'` only after validation, deletion, copying, and image updates
 succeed.
 
