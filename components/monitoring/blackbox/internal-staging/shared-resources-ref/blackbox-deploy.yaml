@@ -44,7 +44,15 @@ spec:
             - name: config-volume
               mountPath: /etc/blackbox
               readOnly: true
+            - name: trusted-ca
+              mountPath: /etc/blackbox-trusted-ca
+              readOnly: true
       volumes:
         - name: config-volume
           configMap:
             name: blackbox-exporter-obo-config
+        - name: trusted-ca
+          configMap:
+            name: blackbox-exporter-obo-trusted-ca
+            # Existing probes can start while OpenShift injects the bundle.
+            optional: true

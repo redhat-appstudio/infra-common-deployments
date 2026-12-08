@@ -5,6 +5,7 @@ resources:
   - blackbox-cm.yaml
   - blackbox-deploy.yaml
   - blackbox-svc.yaml
+  - trusted-ca-configmap.yaml
   - probes
 
 commonAnnotations:
