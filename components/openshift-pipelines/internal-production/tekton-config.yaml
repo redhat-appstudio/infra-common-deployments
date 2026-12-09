@@ -12,6 +12,7 @@ spec:
       configMaps:
         config-defaults:
           data:
+            default-timeout-minutes: "120"
             default-imagepullbackoff-timeout: "15m"
         bundleresolver-config:
           data:
