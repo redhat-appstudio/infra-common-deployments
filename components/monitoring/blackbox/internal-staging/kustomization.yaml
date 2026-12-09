@@ -3,3 +3,8 @@ kind: Kustomization
 
 resources:
   - shared-resources-ref
+  - trusted-ca-configmap.yaml
+
+patches:
+  - path: blackbox-configmap-patch.yaml
+  - path: blackbox-trusted-ca-mount-patch.yaml

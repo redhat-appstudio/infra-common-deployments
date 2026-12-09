@@ -5,4 +5,5 @@ metadata:
   name: blackbox-exporter-obo-trusted-ca
   namespace: appstudio-monitoring
   labels:
+    # OpenShift populates ca-bundle.crt after the ConfigMap is created.
     config.openshift.io/inject-trusted-cabundle: "true"

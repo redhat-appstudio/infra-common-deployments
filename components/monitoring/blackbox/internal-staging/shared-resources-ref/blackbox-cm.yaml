@@ -19,12 +19,3 @@ data:
           fail_if_ssl: false
           fail_if_not_ssl: false
           preferred_ip_protocol: "ip4"
-      http_2xx_trusted_ca:
-        prober: http
-        timeout: 5s
-        http:
-          method: GET
-          follow_redirects: false
-          fail_if_not_ssl: true
-          tls_config:
-            ca_file: /etc/blackbox-trusted-ca/ca-bundle.crt
