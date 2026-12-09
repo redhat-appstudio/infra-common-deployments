@@ -2,37 +2,69 @@
 name: Assign PR Assignees
 
 on:
-  pull_request_target:
-    types: [opened, ready_for_review, synchronize, reopened]
+  workflow_run:
+    workflows: ["PR Assigner Trigger"]
+    types: [completed]
 
-permissions:
-  contents: read
-  pull-requests: write # required to list PR files and to assign on PRs via the Issues API
-  issues: write
+permissions: {}
 
 jobs:
   assign-assignees:
+    # Only successful relay runs (merge_group excluded).
+    if: >-
+      github.event.workflow_run.event != 'merge_group' &&
+      github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-
+      # Runs on the default branch (workflow_run); acts only on trusted API data, never PR code.
       - name: Assign internal-services assignees from CODEOWNERS
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           script: |
-            const fs = require("fs");
-
             const RELEASE_SERVICE_BOT = "release-service-bot";
+            const run = context.payload.workflow_run;
 
-            const pr = context.payload.pull_request;
-            if (!pr) {
-              core.info("No pull request in event payload. Skipping.");
+            // Resolve the PR: prefer the run's association, else match open PRs by head SHA.
+            let pr;
+            if (run.pull_requests && run.pull_requests.length > 0) {
+              const { data: fetched } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: run.pull_requests[0].number,
+              });
+              pr = fetched;
+            } else {
+              const { data: prs } = await github.rest.pulls.list({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                state: "open",
+                head: `${run.head_repository.owner.login}:${run.head_branch}`,
+              });
+              const matching = prs.filter((p) => p.head.sha === run.head_sha);
+              if (matching.length !== 1) {
+                core.info(`Found ${matching.length} PRs matching workflow run head SHA — cannot determine correct PR. Skipping.`);
+                return;
+              }
+              pr = matching[0];
+            }
+
+            // Stale run (PR head moved): a newer relay run will handle it.
+            if (pr.head.sha !== run.head_sha) {
+              core.info(`Stale run: relay saw ${run.head_sha.substring(0, 7)} but PR head is now ${pr.head.sha.substring(0, 7)}. Skipping.`);
               return;
             }
 
-            if (context.payload.action === "opened" && pr.draft) {
-              core.info("Draft PR opened. Skipping assignment until ready_for_review.");
+            if (pr.state !== "open") {
+              core.info("PR is no longer open. Skipping assignment.");
+              return;
+            }
+
+            if (pr.draft) {
+              core.info("Draft PR. Skipping assignment until ready_for_review.");
               return;
             }
 
@@ -55,8 +87,17 @@ jobs:
               return;
             }
 
-            const codeownersPath = ".github/CODEOWNERS";
-            const codeowners = fs.readFileSync(codeownersPath, "utf8");
+            // CODEOWNERS from the default branch only — never PR-controlled content.
+            const { data: codeownersFile } = await github.rest.repos.getContent({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              path: ".github/CODEOWNERS",
+            });
+            if (codeownersFile.type !== "file" || !codeownersFile.content) {
+              core.setFailed("Could not read .github/CODEOWNERS from the default branch.");
+              return;
+            }
+            const codeowners = Buffer.from(codeownersFile.content, "base64").toString("utf8");
             const internalServicesLine = codeowners
               .split("\n")
               .map((line) => line.trim())
