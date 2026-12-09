@@ -4,7 +4,22 @@ kind: Kustomization
 resources:
   - shared-resources-ref
   - trusted-ca-configmap.yaml
+  - trusted-ca-module.yaml
 
 patches:
-  - path: blackbox-configmap-patch.yaml
   - path: blackbox-trusted-ca-mount-patch.yaml
+
+replacements:
+  - source:
+      kind: BlackboxModule
+      name: http-2xx-trusted-ca
+      fieldPath: spec
+    targets:
+      - select:
+          kind: ConfigMap
+          name: blackbox-exporter-obo-config
+          namespace: appstudio-monitoring
+        fieldPaths:
+          - data.[blackbox.yml].modules.http_2xx_trusted_ca
+        options:
+          create: true
