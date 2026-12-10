@@ -1,0 +1,13 @@
+---
+- op: add
+  path: /spec/template/spec/sources
+  value: []
+- op: move
+  from: /spec/template/spec/source
+  path: /spec/template/spec/sources/0
+- op: add
+  path: /spec/template/spec/sources/-
+  value:
+    repoURL: https://github.com/redhat-appstudio/internal-infra-deployments.git
+    targetRevision: main
+    path: components/monitoring/blackbox-exporter/production/private/kflux-c-prd-i01/probes/https

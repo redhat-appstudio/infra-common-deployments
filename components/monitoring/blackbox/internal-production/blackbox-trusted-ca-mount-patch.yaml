@@ -1,0 +1,21 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blackbox-exporter-obo
+  namespace: appstudio-monitoring
+spec:
+  template:
+    spec:
+      containers:
+        - name: blackbox-exporter-obo
+          volumeMounts:
+            - name: trusted-ca
+              mountPath: /etc/blackbox-trusted-ca
+              readOnly: true
+      volumes:
+        - name: trusted-ca
+          configMap:
+            name: blackbox-exporter-obo-trusted-ca
+            # Existing probes can start while OpenShift injects the bundle.
+            optional: true
