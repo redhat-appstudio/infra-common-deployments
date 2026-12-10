@@ -15,6 +15,12 @@ patches:
       group: argoproj.io
       version: v1alpha1
       kind: ApplicationSet
+  - path: blackbox-private-source-patch.yaml
+    target:
+      group: argoproj.io
+      version: v1alpha1
+      kind: ApplicationSet
+      name: monitoring-workload-blackbox
   - target:
       group: argoproj.io
       version: v1alpha1

@@ -1,0 +1,17 @@
+---
+apiVersion: monitoring.konflux-ci.dev/v1alpha1
+kind: BlackboxModule
+metadata:
+  name: http-2xx-trusted-ca
+  annotations:
+    # Kustomize reads this module at build time and leaves it out of the manifests.
+    config.kubernetes.io/local-config: "true"
+spec:
+  prober: http
+  timeout: 5s
+  http:
+    method: GET
+    follow_redirects: false
+    fail_if_not_ssl: true
+    tls_config:
+      ca_file: /etc/blackbox-trusted-ca/ca-bundle.crt
