@@ -1,0 +1,78 @@
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: cleanup-stale-advisory-mrs-prod
+spec:
+  schedule: "10 03,15 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600 # 1h
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: cleanup-stale-advisory-mrs
+          automountServiceAccountToken: false
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: create-advisory-prod-secret
+              secret:
+                secretName: create-advisory-prod-secret
+                defaultMode: 0444
+            - name: trusted-ca
+              configMap:
+                name: trusted-ca
+                items:
+                  - key: ca-bundle.crt
+                    path: ca-bundle.crt
+                optional: true
+          containers:
+            - name: cleanup-stale-advisory-mrs-prod
+              env:
+                - name: CA_CERT_PATH
+                  value: /mnt/trusted-ca/ca-bundle.crt
+              command:
+                - python3
+                - -m
+                - release_service_utils.scripts.cleanup_stale_advisory_mrs
+                - --secret-mount
+                - /mnt/create-advisory-prod-secret
+                - --stale-after-hours
+                - "48"
+                # Dry-run until staging live cleanup is proven. Drop this flag
+                # to close prod advisory MRs.
+                - --dry-run
+              imagePullPolicy: IfNotPresent
+              # Pin after release-service-utils feat(RELEASE-2924) lands. The
+              # sibling IR-cleanup digest does not contain this module.
+              image: quay.io/konflux-ci/release-service-utils@sha256:UPDATE_AFTER_UTILS_LANDS
+              volumeMounts:
+                - mountPath: /tmp
+                  name: tmp
+                - mountPath: /mnt/create-advisory-prod-secret
+                  name: create-advisory-prod-secret
+                  readOnly: true
+                - mountPath: /mnt/trusted-ca
+                  name: trusted-ca
+                  readOnly: true
+              resources:
+                limits:
+                  cpu: 500m
+                  memory: 512Mi
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                seccompProfile:
+                  type: RuntimeDefault
