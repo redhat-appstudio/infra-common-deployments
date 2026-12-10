@@ -9,5 +9,5 @@
   path: /spec/template/spec/sources/-
   value:
     repoURL: https://github.com/redhat-appstudio/internal-infra-deployments.git
-    targetRevision: 648838e12cc67083084fe33d40a0690b68c0eab8
+    targetRevision: main
     path: components/monitoring/blackbox-exporter/production/private/kflux-c-prd-i01/probes/https
