@@ -1,0 +1,18 @@
+name: PR Assigner Trigger
+
+# Relays PR events to "Assign PR Assignees" (assigner needs write access,
+# which workflow_run grants safely on the default branch).
+# Referenced by name in pr-assigner.yaml; keep the two in sync.
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Signal PR activity
+        run: echo "PR activity detected — relaying to Assign PR Assignees."
