@@ -9,3 +9,7 @@ spec:
       autoPromotionEnabled: true
     - stage: ring-2-production
       autoPromotionEnabled: false
+    - stage: ring-1-argocd-infra-deployments
+      autoPromotionEnabled: true
+    - stage: ring-2-argocd-infra-deployments
+      autoPromotionEnabled: true
