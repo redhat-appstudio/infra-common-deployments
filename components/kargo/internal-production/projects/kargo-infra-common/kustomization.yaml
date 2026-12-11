@@ -8,6 +8,7 @@ resources:
   - base
   - kargo
   - rover-group-sync
+  - components/argocd-infra-deployments
 
 components:
   - ../../shared/promotion-tasks

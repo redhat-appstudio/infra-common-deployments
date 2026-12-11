@@ -13,6 +13,8 @@ spec:
   template:
     metadata:
       name: argocd-infra-deployments-{{nameNormalized}}
+      labels:
+        app.kubernetes.io/part-of: argocd-infra-deployments
     spec:
       project: default
       source:
