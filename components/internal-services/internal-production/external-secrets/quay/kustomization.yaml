@@ -3,4 +3,5 @@ kind: Kustomization
 
 resources:
   - quay-credentials-es.yaml
+  - quay.io-rh-osbs-es.yaml
   - quay.io-rhoai-es.yaml

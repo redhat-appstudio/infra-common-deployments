@@ -14,3 +14,14 @@ resources:
   - manager
   # environment-authored: hacbs signing pipeline ConfigMaps
   - hacbs-signing-pipeline
+
+patches:
+  - target:
+      version: v1
+      kind: ServiceAccount
+      name: release-service-account
+    patch: |-
+      - op: add
+        path: /secrets/-
+        value:
+          name: quay.io-rh-osbs
