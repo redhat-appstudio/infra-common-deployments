@@ -51,7 +51,7 @@ or template available; each Stage explicitly selects what it uses. See the
 index. Domain projects keep namespace, Project, promotion policies and RBAC in
 `base/`, and component Warehouses, preparation tasks and Stages in
 `components/<component>/`. `kargo-infra-common` retains its existing component
-folders directly under its project; follow its [own guide](projects/kargo-infra-common/README.md).
+folders directly under its project; follow its [own guide](projects/kargo-infra-common/ONBOARDING.md).
 
 ## Ownership and policy
 

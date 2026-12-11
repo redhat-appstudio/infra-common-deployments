@@ -1,0 +1,10 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kargo-infra-common-promoter
+  namespace: kargo-infra-common
+  annotations:
+    kargo.akuity.io/description: |
+      Permissions to promote components in the Kargo project 'kargo-infra-common'.
+    rbac.kargo.akuity.io/claims: '{"groups": ["konflux-infra"]}'

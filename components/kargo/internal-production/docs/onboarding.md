@@ -61,7 +61,7 @@ Renaming a stage or changing its labels without updating dashboards and alerts w
 ## Choose the deployment repository first
 
 - **infra-common-deployments:** follow the existing
-  [kargo-infra-common guide](../projects/kargo-infra-common/README.md) and its
+  [kargo-infra-common guide](../projects/kargo-infra-common/ONBOARDING.md) and its
   [Kargo component](../projects/kargo-infra-common/kargo/). This project has
   project-specific stages and tasks. The repository's
   [onboarding skill](../../../../skills/kargo-onboard.md) is scoped to the
