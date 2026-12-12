@@ -9,3 +9,4 @@ resources:
   - verify-promotion-ci.yaml
   - merge-promotion-pr.yaml
   - verify-argocd-deployment.yaml
+  - wait-for-promotion-window.yaml

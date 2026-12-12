@@ -1,0 +1,32 @@
+---
+apiVersion: kargo.akuity.io/v1alpha1
+kind: PromotionTask
+metadata:
+  name: wait-for-promotion-window
+spec:
+  steps:
+    - uses: http
+      as: wait-until-open
+      vars:
+        - name: windowOpen
+          value: >-
+            ${{ let instant = now();
+            let US = instant.In(timezone('America/New_York'));
+            let EMEA = instant.In(timezone('Asia/Jerusalem'));
+            !(US.Format('Mon') in ['Sat', 'Sun'] ||
+            (US.Format('Mon') == 'Fri' && US.Hour() >= 15) ||
+            (EMEA.Format('Mon') == 'Mon' && EMEA.Hour() < 9)) }}
+      if: ${{ !vars.windowOpen }}
+      retry:
+        # Covers the weekly freeze even when the two regions change clocks on different dates.
+        timeout: 96h
+        errorThreshold: 12
+      config:
+        # OSS Kargo has no timer step. Use the local health endpoint to drive polling.
+        # The calendar is evaluated on each poll. No credentials or response data are used.
+        method: GET
+        url: https://kubernetes.default.svc/livez
+        insecureSkipTLSVerify: true
+        timeout: 15s
+        pollInterval: 10m
+        successExpression: ${{ quote(vars.windowOpen) }}
