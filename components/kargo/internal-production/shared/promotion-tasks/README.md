@@ -266,7 +266,10 @@ the legacy flow: no-ops now undergo readiness and every configured target is req
 ## Promotion PR descriptions
 
 Preparation tasks may return `prSummary`, `prChanges`, and `prCompareURL` alongside
-`prepared`. The publisher also accepts an optional `prChangelog` Markdown string.
+`prepared`. The publisher also accepts optional
+`prChangelog` Markdown. When supplied, the merge policy and source comparison
+summary appear at the top, with full source commits and promotion details in
+separate expandable sections.
 Each change row has `kind`, `previous`, `proposed`, and `path`.
 The Stage forwards these optional values to the publisher. Install the Kargo
 GitHub App on the repository that receives the promotion PR. See
