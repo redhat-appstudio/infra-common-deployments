@@ -11,3 +11,4 @@ resources:
 - external-secrets
 - rbac
 - repositories
+- namespacedmutatingpolicy.yaml
