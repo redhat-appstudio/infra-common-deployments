@@ -4,13 +4,13 @@ metadata:
   name: kargo
 name: kargo
 repo: oci://ghcr.io/akuity/kargo-charts
-version: 1.12.7
+version: 1.12.8
 namespace: kargo
 releaseName: kargo
 valuesInline:
   image:
     repository: quay.io/konflux-ci/kargo
-    tag: v1.12.7-0-gae13685c3
+    tag: v1.12.8-0-gb757c1513
   api:
     resources:
       requests:
@@ -44,7 +44,7 @@ valuesInline:
             memory: 128Mi
         image:
           repository: quay.io/konflux-ci/dex
-          tag: 1b7f509f1c22cae99f049f42059ae9986d9bfb5b
+          tag: 55223e9b1f31a46163a5c1254f7481fe231fd0b6
         skipApprovalScreen: true
         tls:
           selfSignedCert: false
