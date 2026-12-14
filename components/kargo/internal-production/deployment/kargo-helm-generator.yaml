@@ -96,9 +96,9 @@ valuesInline:
     resources:
       requests:
         cpu: 50m
-        memory: 64Mi
+        memory: 1Gi
       limits:
-        memory: 256Mi
+        memory: 1Gi
   managementController:
     resources:
       requests:
