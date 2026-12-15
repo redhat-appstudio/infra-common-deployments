@@ -88,15 +88,17 @@ spec:
           resources:
             limits:
               cpu: 500m
-              memory: 1.5Gi
+              memory: 2Gi
             requests:
               cpu: 100m
-              memory: 1.5Gi
+              memory: 2Gi
           env:
             - name: SERVICE_NAMESPACE
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            - name: GOMEMLIMIT
+              value: "1800MiB"
           volumeMounts:
             - mountPath: /mnt/internal-services/remote-client-config
               name: remote-client-config
