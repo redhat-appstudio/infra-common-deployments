@@ -4,6 +4,7 @@ resources:
 - ../base
 - ../base/external-secrets
 - ../base/logging-operator-prerequisite
+- ./logs-writer-rbac.yaml
 patches:
   - target:
       group: external-secrets.io
@@ -24,6 +25,14 @@ patches:
         path: /spec/dataFrom/0/extract/key
         value: staging/monitoring/logging/splunk/rh_rhtap_stage_audit
   - path: patches/configure-logforwarder-compression-patch.yaml
+    target:
+      group: observability.openshift.io
+      version: v1
+      kind: ClusterLogForwarder
+      name: instance
+  # Applying these patches by cluster as Loki will not be deployed on some staging
+  # clusters yet
+  - path: ./patches/configure-logforwarder-output-loki-patch.yaml
     target:
       group: observability.openshift.io
       version: v1
