@@ -1,0 +1,13 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: trust-manager-config-editor
+rules:
+  - apiGroups: ["operator.openshift.io"]
+    resources: ["trustmanagers"]
+    verbs: ["create"]
+  - apiGroups: ["operator.openshift.io"]
+    resources: ["trustmanagers"]
+    resourceNames: ["cluster"]
+    verbs: ["patch"]
