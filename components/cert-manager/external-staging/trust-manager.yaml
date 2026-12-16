@@ -1,0 +1,21 @@
+---
+apiVersion: operator.openshift.io/v1alpha1
+kind: TrustManager
+metadata:
+  name: cluster
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true,Prune=false,Delete=false
+spec:
+  trustManagerConfig:
+    trustNamespace: cert-manager
+    defaultCAPackage:
+      policy: Enabled
+    secretTargets:
+      policy: Disabled
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 100m
+        memory: 256Mi
