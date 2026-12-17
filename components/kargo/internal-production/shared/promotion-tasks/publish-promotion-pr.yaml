@@ -200,9 +200,10 @@ spec:
       config:
         message: Native PR publication failed and no matching open PR could be recovered. CI and merge remain blocked.
     # The native opener reuses a PR without updating its body. Check the
-    # current PR identity before editing the body for this promotion.
+    # current PR identity before editing the body. This refresh is best-effort.
     - uses: http
       as: inspect-pr-description
+      continueOnError: true
       if: ${{ status('open-pr') == 'Succeeded' || status('find-pr') == 'Succeeded' }}
       retry:
         timeout: 5m
@@ -211,26 +212,23 @@ spec:
         url: https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/pulls/${{ task.outputs['find-pr']?.prNumber ?? task.outputs['open-pr'].pr.id }}
         headers: *github-headers
         timeout: 30s
-        successExpression: |
-          response.status == 200 &&
-          response.body.head.repo.full_name == ${{ quote(vars.githubOrg + '/' + vars.githubRepo) }} &&
-          response.body.base.repo.full_name == ${{ quote(vars.githubOrg + '/' + vars.githubRepo) }} &&
-          response.body.head.ref == ${{ quote(ctx.project + '/' + vars.component + '/' + (vars.targetRing != '' ? vars.targetRing : vars.environment)) }} &&
-          response.body.base.ref == 'main' &&
-          response.body.head.sha == ${{ quote(task.outputs['push'].commit) }} &&
-          (response.body.state == 'open' || response.body.merged == true)
+        successExpression: response.status == 200
         failureExpression: |
           response.status in [401, 404] ||
           (response.status == 403 && response.header('X-RateLimit-Remaining') != '0' &&
-          response.header('Retry-After') == '' && !(lower(response.body?.message ?? '') contains 'rate limit')) ||
-          (response.status == 200 && (response.body.head.sha != ${{ quote(task.outputs['push'].commit) }} ||
-            (response.body.state == 'closed' && response.body.merged != true)))
-        errorExpression: "'Cannot inspect the current promotion PR for a description refresh (HTTP ' + string(response.status) + ')'"
+          response.header('Retry-After') == '' && !(lower(response.body?.message ?? '') contains 'rate limit'))
+        errorExpression: "'Cannot inspect the promotion PR for a description refresh (HTTP ' + string(response.status) + ')'"
         outputs:
           - name: prNumber
             fromExpression: response.body.number
           - name: canUpdate
-            fromExpression: response.body.state == 'open' && response.body.user?.login == 'konflux-kargo-bot[bot]' && response.body.user?.type == 'Bot'
+            fromExpression: |
+              response.body.state == 'open' &&
+              response.body.user?.login == 'konflux-kargo-bot[bot]' && response.body.user?.type == 'Bot' &&
+              response.body.head?.repo?.full_name == ${{ quote(vars.githubOrg + '/' + vars.githubRepo) }} &&
+              response.body.base?.repo?.full_name == ${{ quote(vars.githubOrg + '/' + vars.githubRepo) }} &&
+              response.body.head?.ref == ${{ quote(ctx.project + '/' + vars.component + '/' + (vars.targetRing != '' ? vars.targetRing : vars.environment)) }} &&
+              response.body.base?.ref == 'main' && response.body.head?.sha == ${{ quote(task.outputs['push'].commit) }}
           - name: currentBody
             fromExpression: trim(response.body.body ?? '')
           # Preserve the link appended by the native opener.
@@ -238,6 +236,7 @@ spec:
             fromExpression: find(split(trim(response.body.body ?? ''), '\n'), {# startsWith '[View in Kargo UI]('}) ?? ''
     - uses: compose-output
       as: refreshed-pr-description
+      continueOnError: true
       if: ${{ status('inspect-pr-description') == 'Succeeded' && task.outputs['inspect-pr-description'].canUpdate }}
       config:
         description: >-
@@ -245,6 +244,7 @@ spec:
           (task.outputs['inspect-pr-description'].kargoLink != '' ? '\n\n' + task.outputs['inspect-pr-description'].kargoLink : '') }}
     - uses: http
       as: refresh-pr-description
+      continueOnError: true
       if: >-
         ${{ status('refreshed-pr-description') == 'Succeeded' &&
          task.outputs['inspect-pr-description'].currentBody != task.outputs['refreshed-pr-description'].description }}

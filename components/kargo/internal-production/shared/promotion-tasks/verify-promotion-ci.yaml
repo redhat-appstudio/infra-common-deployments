@@ -36,42 +36,13 @@ spec:
         || (vars.promotionAsNoOp == 'no' && vars.commitSHA == '') }}
       config:
         message: CI requires successful publication, an immutable commit and explicit Prow policy with nonempty selectors.
-    # Rate-limit responses remain pending; polling uses a fixed interval.
-    - uses: http
-      as: wait-for-check-runs
-      if: ${{ status('validate-config') == 'Skipped' && vars.promotionAsNoOp == 'no' }}
-      retry:
-        timeout: 2h30m
-      config:
-        method: GET
-        pollInterval: ${{ vars.ciPollInterval }}
-        url: https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/commits/${{ vars.commitSHA }}/check-runs?per_page=100
-        headers:
-          - name: Authorization
-            value: Bearer ${{ repoCredentials('https://github.com/' + vars.githubOrg + '/' + vars.githubRepo + '.git', 'git').Password }}
-          - name: Accept
-            value: application/vnd.github+json
-        successExpression: |
-          response.status == 200 &&
-          response.body.total_count <= len(response.body.check_runs) &&
-          len(filter(response.body.check_runs, {(.name matches ${{ quote(vars.requiredCheckRuns) }}) && !(.name matches ${{ quote(vars.excludedCheckRuns) }})})) > 0 &&
-          all(filter(response.body.check_runs, {(.name matches ${{ quote(vars.requiredCheckRuns) }}) && !(.name matches ${{ quote(vars.excludedCheckRuns) }})}), {.status == 'completed' && .conclusion in ['success', 'neutral', 'skipped']})
-        failureExpression: |
-          (response.status in [401, 404] || (response.status == 403 && response.header('X-RateLimit-Remaining') != '0' && response.header('Retry-After') == '' && !(lower(response.body?.message ?? '') contains 'rate limit'))) ||
-          (response.status == 200 &&
-          (response.body.total_count > len(response.body.check_runs) ||
-          any(filter(response.body.check_runs, {(.name matches ${{ quote(vars.requiredCheckRuns) }}) && !(.name matches ${{ quote(vars.excludedCheckRuns) }})}), {.conclusion in ['failure', 'cancelled', 'timed_out', 'action_required', 'stale']})))
-        errorExpression: |
-          response.status != 200 ? 'GitHub checks API: HTTP ' + string(response.status) :
-          response.body.total_count > len(response.body.check_runs) ? 'GitHub check-runs response is truncated; refusing to merge' :
-          'Failed checks: ' + join(map(filter(response.body.check_runs, {(.name matches ${{ quote(vars.requiredCheckRuns) }}) && !(.name matches ${{ quote(vars.excludedCheckRuns) }}) && .conclusion in ['failure', 'cancelled', 'timed_out', 'action_required', 'stale']}), {.name + '=' + .conclusion}), ', ')
-        timeout: 30s
     # Only explicit caller policy skips Prow; exclude the non-test tide context.
     # Pending or missing Prow results keep polling; failed reports are terminal.
     # The retry timeout still bounds the wait; API/configuration failures are terminal.
     - uses: http
       as: wait-for-prow-checks
-      if: ${{ status('wait-for-check-runs') == 'Succeeded' && vars.skipProwChecks == 'false' }}
+      if: >-
+        ${{ status('validate-config') == 'Skipped' && vars.promotionAsNoOp == 'no' && vars.skipProwChecks == 'false' }}
       retry:
         timeout: 2h40m
       config:
@@ -97,11 +68,167 @@ spec:
           response.body.total_count > len(response.body.statuses) ? 'GitHub statuses response is truncated; refusing to merge' :
           'Failed Prow checks: ' + join(map(filter(filter(response.body.statuses, {.context != 'tide' && (.context matches ${{ quote(vars.requiredProwChecks) }})}), {.state in ['failure', 'error']}), {.context + '=' + .state}), ', ')
         timeout: 30s
+    # A later page is required only when GitHub reports more results.
+    - uses: http
+      as: wait-for-check-runs
+      if: >-
+        ${{ status('validate-config') == 'Skipped' && vars.promotionAsNoOp == 'no' &&
+        (vars.skipProwChecks == 'true' || status('wait-for-prow-checks') == 'Succeeded') }}
+      vars:
+        - name: checkPage
+          value: '1'
+        - name: previousPage
+          value: >-
+            ${{ {total: 0, ids: [], requiredCount: 0} }}
+      retry: &check-retry
+        timeout: 2h30m
+      config: &check-config
+        method: GET
+        pollInterval: ${{ vars.ciPollInterval }}
+        url: https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/commits/${{ vars.commitSHA }}/check-runs?per_page=100&page=${{ vars.checkPage }}
+        headers:
+          - name: Authorization
+            value: Bearer ${{ repoCredentials('https://github.com/' + vars.githubOrg + '/' + vars.githubRepo + '.git', 'git').Password }}
+          - name: Accept
+            value: application/vnd.github+json
+        successExpression: |
+          if response.status != 200 { false } else {
+            let total = response.body.total_count;
+            let checks = response.body.check_runs;
+            let previous = ${{ vars.previousPage }};
+            let ids = concat(previous.ids, map(checks, {string(.id)}));
+            let required = filter(checks, {(.name matches ${{ quote(vars.requiredCheckRuns) }}) && !(.name matches ${{ quote(vars.excludedCheckRuns) }})});
+            let complete = len(ids) == total;
+            total <= 300 && (len(previous.ids) == 0 || total == previous.total) &&
+            len(checks) == min(100, total - len(previous.ids)) &&
+            len(ids) == len(uniq(ids)) && all(checks, {.id != nil && .head_sha == ${{ quote(vars.commitSHA) }}}) &&
+            (!complete || previous.requiredCount + len(required) > 0) &&
+            all(required, {.status == 'completed' && .conclusion in ['success', 'neutral', 'skipped']})
+          }
+        failureExpression: |
+          if response.status != 200 {
+            response.status in [401, 404] ||
+            (response.status == 403 && response.header('X-RateLimit-Remaining') != '0' && response.header('Retry-After') == '' &&
+              !(lower(response.body?.message ?? '') contains 'rate limit'))
+          } else {
+            let total = response.body.total_count;
+            let checks = response.body.check_runs;
+            let previous = ${{ vars.previousPage }};
+            let ids = concat(previous.ids, map(checks, {string(.id)}));
+            total > 300 || (len(previous.ids) > 0 && total != previous.total) ||
+            len(checks) != min(100, total - len(previous.ids)) ||
+            len(ids) != len(uniq(ids)) || any(checks, {.id == nil || .head_sha != ${{ quote(vars.commitSHA) }}}) ||
+            any(filter(checks, {(.name matches ${{ quote(vars.requiredCheckRuns) }}) && !(.name matches ${{ quote(vars.excludedCheckRuns) }})}),
+              {.conclusion in ['failure', 'cancelled', 'timed_out', 'action_required', 'stale']})
+          }
+        errorExpression: |
+          if response.status != 200 { 'GitHub checks API: HTTP ' + string(response.status) } else {
+            let failed = filter(response.body.check_runs, {(.name matches ${{ quote(vars.requiredCheckRuns) }}) && !(.name matches ${{ quote(vars.excludedCheckRuns) }})
+              && .conclusion in ['failure', 'cancelled', 'timed_out', 'action_required', 'stale']});
+            response.body.total_count > 300 ? 'GitHub reports more than 300 check runs; refusing to merge an incomplete set' :
+            len(failed) > 0 ? 'Failed checks: ' + join(map(failed, {.name + '=' + .conclusion}), ', ') :
+            'GitHub check runs changed between pages or the response was incomplete; retry the promotion'
+          }
+        outputs:
+          - name: total
+            fromExpression: response.body.total_count
+          - name: ids
+            fromExpression: >-
+              let previous = ${{ vars.previousPage }};
+              concat(previous.ids, map(response.body.check_runs, {string(.id)}))
+          - name: requiredCount
+            fromExpression: >-
+              let previous = ${{ vars.previousPage }};
+              previous.requiredCount + len(filter(response.body.check_runs, {(.name matches ${{ quote(vars.requiredCheckRuns) }})
+              && !(.name matches ${{ quote(vars.excludedCheckRuns) }})}))
+          - name: complete
+            fromExpression: >-
+              let previous = ${{ vars.previousPage }};
+              len(previous.ids) + len(response.body.check_runs) == response.body.total_count
+          - name: selectedChecks
+            fromExpression: >-
+              let selected = filter(response.body.check_runs, {(.name matches ${{ quote(vars.requiredCheckRuns) }})
+              && !(.name matches ${{ quote(vars.excludedCheckRuns) }})});
+              map(selected, ({id: string(.id), name: .name, status: .status, conclusion: .conclusion}))
+        timeout: 30s
+    - uses: http
+      as: wait-for-check-runs-page-2
+      if: ${{ status('wait-for-check-runs') == 'Succeeded' && !task.outputs['wait-for-check-runs'].complete }}
+      vars:
+        - name: checkPage
+          value: '2'
+        - name: previousPage
+          value: ${{ task.outputs['wait-for-check-runs'] ?? {} }}
+      retry: *check-retry
+      config: *check-config
+    - uses: http
+      as: wait-for-check-runs-page-3
+      if: ${{ status('wait-for-check-runs-page-2') == 'Succeeded' && !task.outputs['wait-for-check-runs-page-2'].complete }}
+      vars:
+        - name: checkPage
+          value: '3'
+        - name: previousPage
+          value: ${{ task.outputs['wait-for-check-runs-page-2'] ?? {} }}
+      retry: *check-retry
+      config: *check-config
+    # Recheck earlier pages after the final page. All reads follow any required Prow wait.
+    - uses: http
+      as: recheck-check-runs-page-2
+      if: ${{ task.outputs['wait-for-check-runs-page-3']?.complete == true }}
+      vars:
+        - name: checkPage
+          value: '2'
+        - name: acceptedPage
+          value: ${{ task.outputs['wait-for-check-runs-page-2'] ?? {} }}
+      retry: &check-recheck-retry
+        timeout: 5m
+        errorThreshold: 3
+      config: &check-recheck-config
+        method: GET
+        pollInterval: ${{ vars.ciPollInterval }}
+        url: https://api.github.com/repos/${{ vars.githubOrg }}/${{ vars.githubRepo }}/commits/${{ vars.commitSHA }}/check-runs?per_page=100&page=${{ vars.checkPage }}
+        headers:
+          - name: Authorization
+            value: Bearer ${{ repoCredentials('https://github.com/' + vars.githubOrg + '/' + vars.githubRepo + '.git', 'git').Password }}
+          - name: Accept
+            value: application/vnd.github+json
+        # The HTTP runner evaluates failure criteria before accepting success.
+        successExpression: response.status == 200
+        failureExpression: |
+          if response.status != 200 {
+            response.status in [401, 404] ||
+            (response.status == 403 && response.header('X-RateLimit-Remaining') != '0' && response.header('Retry-After') == '' &&
+              !(lower(response.body?.message ?? '') contains 'rate limit'))
+          } else {
+            let accepted = ${{ vars.acceptedPage }};
+            let offset = (${{ int(vars.checkPage) }} - 1) * 100;
+            let checks = response.body.check_runs;
+            let selected = filter(checks, {(.name matches ${{ quote(vars.requiredCheckRuns) }}) && !(.name matches ${{ quote(vars.excludedCheckRuns) }})});
+            let selectedChecks = map(selected, ({id: string(.id), name: .name, status: .status, conclusion: .conclusion}));
+            response.body.total_count != accepted.total ||
+            map(checks, {string(.id)}) != accepted.ids[offset:] ||
+            any(checks, {.id == nil || .head_sha != ${{ quote(vars.commitSHA) }}}) || selectedChecks != accepted.selectedChecks
+          }
+        errorExpression: |
+          response.status == 200 ?
+          'GitHub check runs changed on page ' + ${{ quote(vars.checkPage) }} + ' while waiting for CI; retry the promotion' :
+          'GitHub checks revalidation: HTTP ' + string(response.status)
+        timeout: 30s
+    - uses: http
+      as: recheck-check-runs-page-1
+      if: ${{ task.outputs['wait-for-check-runs-page-2']?.complete == true || status('recheck-check-runs-page-2') == 'Succeeded' }}
+      vars:
+        - name: checkPage
+          value: '1'
+        - name: acceptedPage
+          value: ${{ task.outputs['wait-for-check-runs'] ?? {} }}
+      retry: *check-recheck-retry
+      config: *check-recheck-config
     - uses: compose-output
       as: result
       if: >-
-        ${{ status('validate-config') == 'Skipped' && (vars.promotionAsNoOp == 'yes' || (status('wait-for-check-runs') == 'Succeeded' && (status('wait-for-prow-checks')
-        == 'Succeeded' || (vars.skipProwChecks == 'true' && status('wait-for-prow-checks') == 'Skipped')))) }}
+        ${{ status('validate-config') == 'Skipped' && (vars.promotionAsNoOp == 'yes' ||
+        task.outputs['wait-for-check-runs']?.complete == true || status('recheck-check-runs-page-1') == 'Succeeded') }}
       config:
         passed: 'yes'
         checkedSHA: ${{ vars.commitSHA }}
