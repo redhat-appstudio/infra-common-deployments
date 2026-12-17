@@ -10,4 +10,13 @@ rules:
   - apiGroups: ["operator.openshift.io"]
     resources: ["trustmanagers"]
     resourceNames: ["cluster"]
-    verbs: ["patch"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: trust-manager-config-viewer
+rules:
+  - apiGroups: ["operator.openshift.io"]
+    resources: ["trustmanagers"]
+    verbs: ["get", "list", "watch"]
