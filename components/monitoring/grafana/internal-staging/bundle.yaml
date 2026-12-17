@@ -1,0 +1,16 @@
+---
+apiVersion: trust.cert-manager.io/v1alpha1
+kind: Bundle
+metadata:
+  name: grafana-trusted-ca
+spec:
+  sources:
+    - configMap:
+        name: config-trusted-cabundle
+        key: ca-bundle.crt
+  target:
+    configMap:
+      key: ca-bundle.crt
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: appstudio-grafana
