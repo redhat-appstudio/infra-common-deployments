@@ -29,8 +29,6 @@ spec:
         outputs:
           - name: revision
             fromExpression: response.body?.status?.sync?.revision ?? 'unknown'
-          - name: syncFinishedAt
-            fromExpression: response.body?.status?.operationState?.finishedAt ?? 'unknown'
     # Wait until ArgoCD has synced past the baseline. Passes if either:
     # 1. The exact merge commit appears in sync history (normal case), OR
     # 2. ArgoCD's synced revision has advanced past the baseline (race case —
@@ -59,10 +57,3 @@ spec:
           (response.status == 200 &&
           (response.body?.status?.health?.status == 'Degraded' ||
           response.body?.status?.operationState?.phase in ['Failed', 'Error']))
-        outputs:
-          - name: matchType
-            fromExpression: "any(response.body.status.history, {.revision == '${{ vars.commitSHA }}'}) ? 'exact-commit' : 'revision-advanced'"
-          - name: syncedRevision
-            fromExpression: response.body?.status?.sync?.revision ?? 'unknown'
-          - name: syncFinishedAt
-            fromExpression: response.body?.status?.operationState?.finishedAt ?? 'unknown'

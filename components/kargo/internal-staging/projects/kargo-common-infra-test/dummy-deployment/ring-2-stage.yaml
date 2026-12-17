@@ -98,17 +98,27 @@ spec:
               - automated-promotion
               - component/${{ vars.component }}
         - task:
-            name: wait-for-ci
-          as: wait-for-ci
+            name: verify-promotion-ci
+          as: ci
           vars:
+            - name: published
+              value: >-
+                ${{ outputs['set-promotion-as-no-op'].promotionAsNoOp == 'yes' || status('push') == 'Succeeded' ? 'yes' : '' }}
             - name: commitSHA
-            # If the push step is skipped, the commit SHA is set to an empty string instead of being nil.
-              value: "${{ outputs['push']?.commit ?? '' }}"
+              value: ${{ outputs['push']?.commit ?? '' }}
             - name: promotionAsNoOp
-              value: "${{ outputs['set-promotion-as-no-op'].promotionAsNoOp }}"
+              value: ${{ outputs['set-promotion-as-no-op'].promotionAsNoOp }}
+            - name: githubRepo
+              value: infra-common-deployments
+            - name: skipProwChecks
+              value: 'true'
+            - name: excludedCheckRuns
+              value: '^(dispatch / .*|stop-fix)$'
+            - name: requireSuccessfulChecks
+              value: 'true'
         - uses: http
           as: find-pr
-          if: ${{ outputs['set-promotion-as-no-op'].promotionAsNoOp != 'yes' }}
+          if: ${{ outputs['ci::result']?.passed == 'yes' && outputs['set-promotion-as-no-op'].promotionAsNoOp != 'yes' }}
           retry:
             timeout: 5m0s
             errorThreshold: 10
@@ -117,7 +127,7 @@ spec:
             url: https://api.github.com/repos/redhat-appstudio/infra-common-deployments/pulls?head=redhat-appstudio:${{ ctx.project }}/${{ vars.component }}/${{ vars.targetRing }}&state=open&base=main&per_page=2
             headers:
               - name: Authorization
-                value: Bearer ${{ secret('kargo-common-infra-test-secrets').github_pat }}
+                value: Bearer ${{ repoCredentials(vars.repoURL, 'git').Password }}
               - name: Accept
                 value: application/vnd.github+json
             outputs:
@@ -135,7 +145,7 @@ spec:
             timeout: 30s
         - uses: git-merge-pr
           as: merge-pr
-          if: ${{ outputs['set-promotion-as-no-op'].promotionAsNoOp != 'yes' }}
+          if: ${{ status('find-pr') == 'Succeeded' && outputs['ci::result']?.passed == 'yes' }}
           retry:
             timeout: 2h0m0s
           config:

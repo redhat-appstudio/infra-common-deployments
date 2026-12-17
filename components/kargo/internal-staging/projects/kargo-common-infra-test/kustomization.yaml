@@ -8,5 +8,8 @@ resources:
   - base
   - dummy-deployment
 
+components:
+  - ../../../shared/verify-promotion-ci
+
 commonAnnotations:
   argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
