@@ -4,3 +4,5 @@ kind: Kustomization
 namespace: iam
 resources:
 - shared-resources-ref
+- trust-manager-config-clusterrole.yaml
+- trust-manager-config-clusterrolebinding.yaml
