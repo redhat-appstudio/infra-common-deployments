@@ -166,7 +166,7 @@ Every task publishes its completion fields in a step named `result`.
 | Task | Required inputs | Result fields |
 |---|---|---|
 | [publish-promotion-pr](publish-promotion-pr.yaml) | `srcPath`, `component`, `targetRing` or `environment`, `prepared`, `baseCommitSHA`, `mergeMode`, `skipProwChecks` | `published`, `promotionAsNoOp`, `baseCommitSHA`, `headCommitSHA`, `prNumber`, `prURL`, `prBranch` |
-| [verify-promotion-ci](verify-promotion-ci.yaml) | `published`, `commitSHA`, `promotionAsNoOp`, `skipProwChecks`; `requiredProwChecks` when enabled | `passed`, `checkedSHA`, `promotionAsNoOp` |
+| [verify-promotion-ci](../../../shared/verify-promotion-ci/verify-promotion-ci.yaml) | `published`, `commitSHA`, `promotionAsNoOp`, `skipProwChecks`; `requiredProwChecks` when enabled | `passed`, `checkedSHA`, `promotionAsNoOp` |
 | [merge-promotion-pr](merge-promotion-pr.yaml) | `passed`, `checkedSHA`, `headCommitSHA`, `baseCommitSHA`, `prNumber`, `promotionAsNoOp`,  `mergeMode`, `sourceBranch` (required when using environment) | `mergeConfirmed`, `mergeCommitSHA`, `promotionAsNoOp` |
 | [verify-argocd-deployment](verify-argocd-deployment.yaml) | `mergeConfirmed`, `commitSHA`, `component`, `clusters` | `deploymentVerified`, `commitSHA`, `appDetails` |
 

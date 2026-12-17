@@ -7,4 +7,3 @@ resources:
   - project-config.yaml
   - rbac
   - external-secrets
-  - promotion-tasks

@@ -6,6 +6,7 @@ resources:
   - wait-for-infra-deployments-argocd-sync.yaml
   - github-commit-changelog.yaml
   - publish-promotion-pr.yaml
-  - verify-promotion-ci.yaml
   - merge-promotion-pr.yaml
   - verify-argocd-deployment.yaml
+components:
+  - ../../../shared/verify-promotion-ci
