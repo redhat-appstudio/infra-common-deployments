@@ -9,7 +9,7 @@ resources:
 - ../base/oauth2-proxy
 - external-secrets
 - trusted-ca-configmap.yaml
-- https://github.com/konflux-ci/konflux-devlake-mcp.git/k8s?ref=86c7e70e8fb0eb38aee58733222cf7371cbb7107
+- https://github.com/konflux-ci/konflux-devlake-mcp.git/k8s?ref=dbc794a9feff1824301b2da33793acc4d714c84a
 
 patches:
 - path: configmap-patch.yaml
@@ -26,7 +26,7 @@ helmCharts:
 images:
 - name: quay.io/konflux-ci/konflux-devprod/devlake-mcp-server
   newName: quay.io/konflux-ci/konflux-devprod/devlake-mcp-server
-  newTag: 86c7e70e8fb0eb38aee58733222cf7371cbb7107
+  newTag: dbc794a9feff1824301b2da33793acc4d714c84a
 
 commonAnnotations:
   argocd.argoproj.io/sync-wave: "-1"
