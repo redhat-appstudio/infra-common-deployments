@@ -4,3 +4,9 @@ kind: Kustomization
 resources:
   - rbac.yaml
   - argocd-app-reader.yaml
+  - kargo-infra-common-promoter-rb.yaml
+  - kargo-infra-common-promoter-sa.yaml
+  - kargo-manager-promoter-extras-rb.yaml
+  - kargo-manager-promoter-rb.yaml
+  - kargo-promoter-extras-role.yaml
+  - kargo-promoter-extras-rb.yaml
