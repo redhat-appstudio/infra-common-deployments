@@ -6,6 +6,9 @@ subjects:
   - kind: ServiceAccount
     name: iib-pipelinerun-reader
     namespace: iib
+  - kind: User
+    apiGroup: rbac.authorization.k8s.io
+    name: jburke
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
