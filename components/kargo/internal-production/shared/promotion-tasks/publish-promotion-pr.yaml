@@ -127,16 +127,16 @@ spec:
         description: |-
           ## Promote ${{ vars.component }} to ${{ vars.targetRing != "" ? vars.targetRing : vars.environment }}
 
-          ${{ vars.prSummary != '' ? vars.prSummary : 'Update the component to the selected Freight.' }}
+          ${{ vars.prChangelog != '' ? '**Merge policy:** ' + (vars.mergeMode == 'auto' ? 'Merges automatically after required checks pass.' : 'Requires manual merge after required checks pass.') + (vars.skipProwChecks == 'true' ? '' : ' Prow is required.')
+          + '\n\n' + vars.prChangelog + '\n\n<details>\n<summary>Promotion details</summary>\n\n' : '' }}${{ vars.prSummary != '' ? vars.prSummary : 'Update the component to the selected Freight.' }}
 
           ${{ len(vars.prChanges) > 0 ? '| Change | Previous Git configuration | Proposed | File |\n|---|---|---|---|\n' + join(map(vars.prChanges, {'| ' + replace(replace(replace(replace(string(#.kind), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + ' | `' + replace(replace(replace(replace(string(#.previous), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + '` | `' + replace(replace(replace(replace(string(#.proposed), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + '` | `' + replace(replace(replace(replace(string(#.path), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ') + '` |'}), '\n') : '' }}
 
-          ${{ vars.prCompareURL != '' ? '[Compare configured manifest refs](' + vars.prCompareURL + ')' : '' }}${{ vars.prChangelog != '' ? '\n\n' + vars.prChangelog : '' }}
+          ${{ vars.prCompareURL != '' ? '[Compare configured manifest refs](' + vars.prCompareURL + ')' : '' }}
 
-          ${{ vars.mergeMode == 'auto' ? 'Merges automatically after required checks pass.' : 'Requires manual merge after required checks pass.' }}${{ vars.skipProwChecks == 'true' ? '' : ' Prow is required.' }}
+          ${{ vars.prChangelog == '' ? (vars.mergeMode == 'auto' ? 'Merges automatically after required checks pass.' : 'Requires manual merge after required checks pass.') + (vars.skipProwChecks == 'true' ? '' : ' Prow is required.') : '' }}
 
-          <details>
-          <summary>Promotion details</summary>
+          ${{ vars.prChangelog == '' ? '<details>\n<summary>Promotion details</summary>' : '' }}
 
           | Field | Value |
           |---|---|
@@ -145,9 +145,9 @@ spec:
           | Promotion | `${{ ctx.promotion }}` |
           | Published commit | `${{ task.outputs['push'].commit }}` |
 
-          </details>
+          ${{ vars.prChangelog != '' && len(vars.prChanges) > 0 ? 'Previous values reflect Git configuration, not necessarily the running deployment.' + '\n\n' : '' }}</details>
 
-          ${{ len(vars.prChanges) > 0 ? 'Previous values reflect Git configuration, not necessarily the running deployment.' : '' }}
+          ${{ vars.prChangelog == '' && len(vars.prChanges) > 0 ? 'Previous values reflect Git configuration, not necessarily the running deployment.' : '' }}
     - uses: git-open-pr
       as: open-pr
       if: ${{ status('render-pr-description') == 'Succeeded' }}
