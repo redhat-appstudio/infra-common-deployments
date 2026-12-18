@@ -235,8 +235,13 @@ The merge task defaults `sourceBranch` from the Stage's `component` and `targetR
 variables, matching the publisher's stable branch; no extra API call is needed. However, this can be
 overridden with the `prBranch` output from the `publish-promotion-pr` task. Stages using `environment`
 must pass `sourceBranch: ${{ outputs['publish::result']?.prBranch ?? '' }}`. Missing or
-pending CI results wait; failed results block completion. Responses exceeding
-100 checks/statuses are rejected rather than approving a partial result set.
+pending CI results wait; failed results block completion.
+Kargo waits for any required Prow contexts before reading GitHub check runs.
+It accepts up to three pages of 100, with consistent totals and IDs and passing
+selected checks for the published SHA. For multi-page results, Kargo rechecks
+earlier pages after the final page. A changed total, ID, head SHA, or selected
+check result fails the gate. GitHub's single-page limit of 100 still applies to Prow
+statuses.
 
 **Prow failures:** A required Prow context in `failure` or `error` fails the
 Promotion when the gate next polls GitHub. Pending or missing required statuses
@@ -282,9 +287,10 @@ hexadecimal refs; they are not proof of image provenance.
 After publication, Kargo checks the PR repository, branches and pushed commit.
 If an open PR authored by `konflux-kargo-bot[bot]` has a stale body, Kargo
 replaces it with the current Freight description and keeps its Kargo UI link.
-Unchanged descriptions, merged PRs and other authors skip the update. Kargo
-retries transient refresh errors for up to five minutes. A terminal refresh
-failure can mark the promotion as errored after the PR has been published.
+Unchanged descriptions, closed PRs, changed heads and other authors skip the
+update. Kargo retries transient refresh errors for up to five minutes. The
+description refresh is best-effort. Publication, CI, merge and rollout
+verification still determine the promotion outcome.
 GitHub's description API has no expected-head precondition. Kargo checks the
 response head against the pushed commit after updating the body.
 
