@@ -6,9 +6,9 @@ metadata:
 spec:
   promotionPolicies:
     - stage: ring-0-image-rbac-proxy
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-1-image-rbac-proxy
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-2-image-rbac-proxy
       autoPromotionEnabled: false
     - stage: ring-3-image-rbac-proxy

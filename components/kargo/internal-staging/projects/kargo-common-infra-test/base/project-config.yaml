@@ -6,6 +6,6 @@ metadata:
 spec:
   promotionPolicies:
     - stage: ring-1-dummy-deployment
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-2-dummy-deployment
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false

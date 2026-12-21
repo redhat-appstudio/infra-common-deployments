@@ -6,6 +6,6 @@ metadata:
 spec:
   promotionPolicies:
     - stage: ring-1-staging
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-2-production
       autoPromotionEnabled: false
