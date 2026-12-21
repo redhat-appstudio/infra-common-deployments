@@ -159,6 +159,28 @@ must pass their appropriate `tokenSecret`; Operator Ring 2 uses
 `argocd-app-reader-token`. The default Application namespace is
 `argocd-infra-deployments`.
 
+### Waiting for the weekly promotion window
+
+Opt in by adding this task immediately before PR publication, and add it
+again with a different alias immediately before automatic merge if CI can
+finish after the window closes.
+
+```yaml
+- task:
+    name: wait-for-promotion-window
+  as: wait-for-publish-window
+```
+
+The window closes Friday at 15:00 Boston time (`America/New_York`) and reopens
+Monday at 09:00 Israel time (`Asia/Jerusalem`). During the freeze the task
+keeps the Promotion running and reevaluates the schedule every 10 minutes.
+The same Promotion resumes on the first poll after reopening. Each boundary
+follows its own timezone's daylight saving rules.
+
+This checks the window when Kargo reaches the task. An operation that has
+already started can continue across the cutoff. Manual GitHub merges of
+already-open PRs are controlled by GitHub's merge rules.
+
 ## Task contracts
 
 Every task publishes its completion fields in a step named `result`.

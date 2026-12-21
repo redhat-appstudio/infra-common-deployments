@@ -51,6 +51,9 @@ spec:
         - name: skipProwChecks
           value: 'true'
       steps:
+        - task:
+            name: wait-for-promotion-window
+          as: wait-for-promotion-window
         - uses: git-clone
           as: clone
           config:
