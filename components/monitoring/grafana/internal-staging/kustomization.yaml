@@ -21,3 +21,17 @@ patches:
       - op: add
         path: /spec/resyncPeriod
         value: "30m"
+
+replacements:
+  # trust-manager names the target ConfigMap after the Bundle.
+  - source:
+      kind: Bundle
+      name: grafana-trusted-ca
+      fieldPath: metadata.name
+    targets:
+      - select:
+          kind: Grafana
+          name: grafana-oauth
+          namespace: appstudio-grafana
+        fieldPaths:
+          - spec.deployment.spec.template.spec.volumes.[name=ocp-injected-certs].configMap.name
