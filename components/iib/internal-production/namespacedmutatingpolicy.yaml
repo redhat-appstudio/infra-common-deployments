@@ -1,0 +1,36 @@
+---
+apiVersion: policies.kyverno.io/v1
+kind: NamespacedMutatingPolicy
+metadata:
+  name: pipelinerun-minimum-timeout
+spec:
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [tekton.dev]
+        apiVersions: [v1, v1beta1]
+        operations: [CREATE]
+        resources: [pipelineruns]
+  variables:
+    - name: minimumTimeout
+      expression: "'2h'"
+    - name: pipelineTimeout
+      expression: >-
+        duration(has(object.spec.timeout) ? object.spec.timeout :
+          object.spec.?timeouts.?pipeline.orValue('1h'))
+  matchConditions:
+    - name: iib-namespace
+      expression: request.namespace == 'iib'
+    - name: below-minimum-timeout
+      expression: >-
+        variables.pipelineTimeout > duration('0s') &&
+        variables.pipelineTimeout < duration(variables.minimumTimeout)
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: |
+          has(object.spec.timeout) ?
+            [JSONPatch{op: 'add', path: '/spec/timeout', value: variables.minimumTimeout}] :
+          has(object.spec.timeouts) ?
+            [JSONPatch{op: 'add', path: '/spec/timeouts/pipeline', value: variables.minimumTimeout}] :
+            [JSONPatch{op: 'add', path: '/spec/timeouts', value: {'pipeline': variables.minimumTimeout}}]
