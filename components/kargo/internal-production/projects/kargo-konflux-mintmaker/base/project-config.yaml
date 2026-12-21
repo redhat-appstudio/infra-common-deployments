@@ -6,12 +6,12 @@ metadata:
 spec:
   promotionPolicies:
     - stage: ring-0-mintmaker
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-1-mintmaker
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-2-mintmaker
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-3-mintmaker
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-4-mintmaker
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false

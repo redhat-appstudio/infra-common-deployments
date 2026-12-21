@@ -6,10 +6,10 @@ metadata:
 spec:
   promotionPolicies:
     - stage: ring-1-pulp-access-controller
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-2-pulp-access-controller
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-3-pulp-access-controller
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
     - stage: ring-4-pulp-access-controller
-      autoPromotionEnabled: true
+      autoPromotionEnabled: false
