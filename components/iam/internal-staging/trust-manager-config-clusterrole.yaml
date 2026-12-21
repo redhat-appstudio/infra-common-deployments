@@ -11,6 +11,13 @@ rules:
     resources: ["trustmanagers"]
     resourceNames: ["cluster"]
     verbs: ["get", "patch"]
+  - apiGroups: ["trust.cert-manager.io"]
+    resources: ["bundles"]
+    verbs: ["create"]
+  - apiGroups: ["trust.cert-manager.io"]
+    resources: ["bundles"]
+    resourceNames: ["grafana-trusted-ca"]
+    verbs: ["get", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
