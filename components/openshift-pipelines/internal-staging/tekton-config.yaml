@@ -24,5 +24,163 @@ spec:
         git-resolver-config:
           data:
             fetch-timeout: "2m"
-  result:
+  # Tekton Results watcher deletes runs once archived (-completed_run_grace_period);
+  # keep the operator pruner off so runs are never deleted before archival.
+  pruner:
     disabled: true
+  result:
+    disabled: false
+    is_external_db: true
+    db_enable_auto_migration: true
+    # db_port omitted on purpose: DB_PORT comes from the Vault secret (db.port) below
+    db_secret_name: tekton-results-database
+    db_secret_user_key: db.user
+    db_secret_password_key: db.password
+    db_sslmode: verify-full
+    db_sslrootcert: /etc/tls/db/tekton-results-db-ca.pem
+    # Logs are written to S3 by a log forwarder and read back by the API via the blob logging plugin
+    logs_api: true
+    logs_type: blob
+    logs_path: "//logs"
+    options:
+      configMaps:
+        tekton-results-config-results-retention-policy:
+          data:
+            runAt: "0 3 * * *"
+            # Retention in days. Both keys set on purpose: older Results versions
+            # only read maxRetention, newer ones prefer defaultRetention.
+            defaultRetention: "365"
+            maxRetention: "365"
+      deployments:
+        tekton-results-api:
+          spec:
+            template:
+              spec:
+                containers:
+                - name: api
+                  resources:
+                    limits:
+                      cpu: '3'
+                      memory: 1Gi
+                    requests:
+                      cpu: '1'
+                      memory: 500Mi
+                  volumeMounts:
+                  - name: db-tls-ca
+                    mountPath: /etc/tls/db
+                    readOnly: true
+                  env:
+                  - name: LOGGING_PLUGIN_API_URL
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-s3
+                        key: s3_url
+                  - name: DB_HOST
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-database
+                        key: db.host
+                  - name: DB_NAME
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-database
+                        key: db.name
+                  - name: DB_PORT
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-database
+                        key: db.port
+                  - name: LOGGING_PLUGIN_QUERY_PARAMS
+                    value: 'v1alpha2LogType=true&use_path_style=true'
+                  - name: LOGGING_PLUGIN_MULTIPART_REGEX
+                    value: '-\d{10}.log$'
+                  - name: K8S_QPS
+                    value: "50"
+                  - name: K8S_BURST
+                    value: "100"
+                  - name: S3_HOSTNAME_IMMUTABLE
+                    value: "true"
+                  - name: AWS_ACCESS_KEY_ID
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-s3
+                        key: aws_access_key_id
+                  - name: AWS_SECRET_ACCESS_KEY
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-s3
+                        key: aws_secret_access_key
+                  - name: AWS_REGION
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-s3
+                        key: aws_region
+                  - name: S3_BUCKET_NAME
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-s3
+                        key: bucket
+                  - name: AWS_ENDPOINT_URL
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-s3
+                        key: endpoint
+                volumes:
+                - name: db-tls-ca
+                  configMap:
+                    name: rds-root-crt
+        tekton-results-retention-policy-agent:
+          spec:
+            template:
+              spec:
+                containers:
+                - name: retention-policy-agent
+                  volumeMounts:
+                  - name: db-tls-ca
+                    mountPath: /etc/tls/db
+                    readOnly: true
+                  env:
+                  - name: DB_HOST
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-database
+                        key: db.host
+                  - name: DB_NAME
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-database
+                        key: db.name
+                  - name: DB_PORT
+                    valueFrom:
+                      secretKeyRef:
+                        name: tekton-results-database
+                        key: db.port
+                volumes:
+                - name: db-tls-ca
+                  configMap:
+                    name: rds-root-crt
+        tekton-results-watcher:
+          spec:
+            template:
+              spec:
+                containers:
+                - name: watcher
+                  args:
+                  # Delete runs from the cluster 5m after they are archived
+                  - "-completed_run_grace_period=5m"
+                  - "-requeue_interval=2m"
+                  - "-store_deadline=30m"
+                  - "-check_owner=false"
+                  - "-forward_buffer=1m"
+                  - "-threadiness=32"
+                  - "-qps=50"
+                  - "-burst=50"
+                  - "-logs_api=true"
+                  - "-disable_storing_incomplete_runs=true"
+                  resources:
+                    limits:
+                      cpu: '3'
+                      memory: 8Gi
+                    requests:
+                      cpu: '1'
+                      memory: 8Gi

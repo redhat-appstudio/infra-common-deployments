@@ -3,4 +3,7 @@ kind: Kustomization
 
 resources:
   - ../base
+  - external-secrets/tekton-results-database-es.yaml
+  - external-secrets/tekton-results-s3-es.yaml
+  - rds-root-crt-cm.yaml
   - tekton-config.yaml

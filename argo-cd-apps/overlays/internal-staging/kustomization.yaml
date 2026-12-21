@@ -11,6 +11,7 @@ resources:
   - kargo-shard-infra-common-deployments.yaml
   - kargo-shard-infra-deployments.yaml
   - custom-kube-state-metrics.yaml
+  - vector-tekton-logs-collector.yaml
 
 patches:
   - path: environment-patch.yaml
