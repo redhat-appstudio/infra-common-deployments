@@ -235,7 +235,9 @@ write for publication, plus Checks read and Commit statuses read for CI polling.
 See the [production Git credentials](../../platform/credentials/README.md#redhat-appstudio-repository-credentials).
 
 Each ring calls `github-commit-changelog` once before publication. The
-preparation task supplies all three source ranges for the PR description:
+preparation task supplies all three source ranges for the PR description.
+The PR shows merge policy and source comparison status first, with full commit
+lists and exact configuration changes in expandable sections.
 
 | Image | Source repository |
 |---|---|

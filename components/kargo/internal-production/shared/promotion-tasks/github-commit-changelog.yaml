@@ -84,7 +84,7 @@ spec:
             task.outputs['compare-2']?.comparison,
             task.outputs['compare-3']?.comparison
           ];
-          '## Source commit changelog\n\n' + join(map(vars.sources[0:min(len(vars.sources), 3)], {
+          let sections = map(vars.sources[0:min(len(vars.sources), 3)], {
             let source = #;
             let comparison = comparisons[#index];
             let baseURL = 'https://github.com/' + string(source.repository);
@@ -93,20 +93,37 @@ spec:
             let valid = type(source.repository) == 'string' && type(previous) == 'string' && type(proposed) == 'string'
               && source.repository matches '^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$'
               && previous matches '^[0-9a-f]{40}$' && proposed matches '^[0-9a-f]{40}$';
-            '### ' + string(source.title) + ' — ' + string(source.repository) + '\n' +
+            let compareURL = baseURL + '/compare/' + string(previous) + '...' + string(proposed);
+            let diffURL = baseURL + '/compare/' + string(previous) + '..' + string(proposed);
+            let change = !valid ? 'Comparison unavailable'
+              : previous == proposed ? 'No source changes'
+              : comparison == nil ? '[Comparison unavailable](' + compareURL + ')'
+              : comparison.direction == 'behind' ? '[Rollback](' + diffURL + ')'
+              : comparison.direction == 'diverged' ? '[Diverged history](' + diffURL + ')'
+              : comparison.direction == 'identical' ? 'No source changes'
+              : '[' + string(comparison.total) + (comparison.total == 1 ? ' commit](' : ' commits](') + compareURL + ')';
+            let title = replace(replace(replace(replace(string(source.title), '|', '&#124;'), '`', '&#96;'), '\n', ' '), '\r', ' ');
+            let previousLabel = type(previous) == 'string' && previous matches '^[0-9a-f]{40}$' ? '`' + previous[0:12] + '`' : '—';
+            let proposedLabel = type(proposed) == 'string' && proposed matches '^[0-9a-f]{40}$' ? '`' + proposed[0:12] + '`' : '—';
+            let details = '### ' + title + ' — ' + string(source.repository) + '\n\n' +
             (!valid ? 'Commit changelog unavailable: requires a GitHub owner/repository and two full source commit SHAs (tags or digests cannot be inferred).'
             : previous == proposed ? 'No source changes (`' + proposed[0:12] + '`).'
-            : '[Compare ' + previous[0:12] + '...' + proposed[0:12] + '](' + baseURL + '/compare/' + previous + '...' + proposed + ')\n\n'
+            : '[Compare ' + previous[0:12] + '...' + proposed[0:12] + '](' + compareURL + ')\n\n'
             + (comparison == nil
             ? 'Commit list unavailable: GitHub comparison failed or returned an unsupported response; inspect the comparison link.'
             : comparison.direction == 'behind'
-            ? 'Rollback: proposed revision is behind the previous revision. [View net file changes](' + baseURL + '/compare/' + previous + '..' + proposed + ').'
+            ? 'Rollback: proposed revision is behind the previous revision. [View net file changes](' + diffURL + ').'
             : comparison.direction == 'diverged'
-            ? 'Diverged history. [View net file changes](' + baseURL + '/compare/' + previous + '..' + proposed + ').'
+            ? 'Diverged history. [View net file changes](' + diffURL + ').'
             : comparison.direction == 'identical'
             ? 'GitHub reports identical revisions.'
             : string(comparison.total) + ' source commits; showing ' + string(len(comparison.commits)) + ' (oldest first).\n'
             + join(map(comparison.commits, {'- [`' + #.sha[0:12] + '`](' + baseURL + '/commit/' + #.sha + ') `' + #.subject + '`'}), '\n')
-            + (comparison.total > len(comparison.commits) ? '\n\nList truncated; view the GitHub comparison.' : '')))
-          }), '\n\n')
-          + '\n\nSource ranges use Git-configured and Freight revisions. They do not attest image provenance or live deployment state.' }}
+            + (comparison.total > len(comparison.commits) ? '\n\nList truncated; view the GitHub comparison.' : '')));
+            {row: '| ' + title + ' | ' + previousLabel + ' | ' + proposedLabel + ' | ' + change + ' |', details: details}
+          });
+          '| Artifact | Previous | Proposed | Source changes |\n|---|---|---|---|\n'
+          + join(map(sections, {#.row}), '\n')
+          + '\n\n<details>\n<summary>Source commits</summary>\n\n'
+          + join(map(sections, {#.details}), '\n\n')
+          + '\n\nSource ranges use Git-configured and Freight revisions. They do not attest image provenance or live deployment state.\n\n</details>' }}
