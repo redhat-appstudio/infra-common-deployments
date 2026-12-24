@@ -1,5 +1,5 @@
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
 metadata:
   name: block-signing-server-access
   annotations:
@@ -8,30 +8,40 @@ metadata:
     policies.kyverno.io/subject: EgressFirewall
     policies.kyverno.io/description: >-
       This policy automatically generates an EgressFirewall resource in all
-      namespaces except the 'internal-services' namespace to block access to the signing server.
+      namespaces except the 'internal-services' namespace to block access to
+      the signing server.
 spec:
-  background: true
-  rules:
-    - name: generate-egress-firewall
-      match:
-        any:
-          - resources:
-              kinds:
-                - /v1/Namespace
-      exclude:
-        any:
-          - resources:
-              namespaces:
-                - internal-services
-      skipBackgroundRequests: true
-      generate:
-        generateExisting: true
-        apiVersion: k8s.ovn.org/v1
-        kind: EgressFirewall
-        name: default
-        namespace: "{{request.object.metadata.name}}"
-        synchronize: true
-        data:
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - ''
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - namespaces
+  matchConditions:
+    - name: exclude-internal-services
+      expression: object.metadata.name != 'internal-services'
+  evaluation:
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+  variables:
+    - name: nsName
+      expression: object.metadata.name
+  generate:
+    - template:
+        interpolate: cel
+        value: |
+          apiVersion: k8s.ovn.org/v1
+          kind: EgressFirewall
+          metadata:
+            name: default
+            namespace: (( variables.nsName ))
           spec:
             egress:
               - to:
