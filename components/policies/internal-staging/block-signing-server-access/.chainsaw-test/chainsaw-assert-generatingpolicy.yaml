@@ -1,0 +1,6 @@
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: block-signing-server-access
+status:
+  ready: true
