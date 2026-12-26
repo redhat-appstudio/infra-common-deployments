@@ -32,3 +32,4 @@ rules:
   - delete
   - update
   - patch
+  - watch

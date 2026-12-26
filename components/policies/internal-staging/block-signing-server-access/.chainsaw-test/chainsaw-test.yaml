@@ -6,7 +6,7 @@ metadata:
 spec:
   concurrent: false
   description: |
-    Tests that the ClusterPolicy for generating EgressFirewall is
+    Tests that the GeneratingPolicy for generating EgressFirewall is
     is creating the EgressFirewall in all new namespaces except in internal-services.
   steps:
     - name: setup-crd
@@ -19,12 +19,12 @@ spec:
       try:
         - apply:
             file: ../kyverno_rbac.yaml
-    - name: Apply Kyverno ClusterPolicy and assert it exists
+    - name: Apply Kyverno GeneratingPolicy and assert it exists
       try:
         - apply:
             file: ../block-signing-server-access.yaml
         - assert:
-            file: chainsaw-assert-clusterpolicy.yaml
+            file: chainsaw-assert-generatingpolicy.yaml
     - name: create-test-namespace
       try:
         - apply:
@@ -74,7 +74,7 @@ metadata:
 spec:
   concurrent: false
   description: |
-    Tests that the ClusterPolicy for generating EgressFirewall is
+    Tests that the GeneratingPolicy for generating EgressFirewall is
     is creating the EgressFirewall in all existing namespaces except in internal-services.
   steps:
     - name: setup-crd
@@ -103,12 +103,12 @@ spec:
               kind: Namespace
               metadata:
                 name: internal-services
-    - name: Apply Kyverno ClusterPolicy and assert it exists
+    - name: Apply Kyverno GeneratingPolicy and assert it exists
       try:
         - apply:
             file: ../block-signing-server-access.yaml
         - assert:
-            file: chainsaw-assert-clusterpolicy.yaml
+            file: chainsaw-assert-generatingpolicy.yaml
     - name: verify-egress-firewall-created
       try:
         - assert:
@@ -142,7 +142,7 @@ metadata:
 spec:
   concurrent: false
   description: |
-    Tests that the ClusterPolicy for generating EgressFirewall is
+    Tests that the GeneratingPolicy for generating EgressFirewall is
     is recreating the EgressFirewall if deleted
   steps:
     - name: setup-crd
@@ -155,12 +155,12 @@ spec:
       try:
         - apply:
             file: ../kyverno_rbac.yaml
-    - name: Apply Kyverno ClusterPolicy and assert it exists
+    - name: Apply Kyverno GeneratingPolicy and assert it exists
       try:
         - apply:
             file: ../block-signing-server-access.yaml
         - assert:
-            file: chainsaw-assert-clusterpolicy.yaml
+            file: chainsaw-assert-generatingpolicy.yaml
     - name: create-test-namespace
       try:
         - apply:
@@ -213,7 +213,7 @@ metadata:
 spec:
   concurrent: false
   description: |
-    Tests that the ClusterPolicy for generating EgressFirewall
+    Tests that the GeneratingPolicy for generating EgressFirewall
     restores the EgressFirewall if it is modified.
   steps:
     - name: setup-crd
@@ -226,12 +226,12 @@ spec:
       try:
         - apply:
             file: ../kyverno_rbac.yaml
-    - name: Apply Kyverno ClusterPolicy and assert it exists
+    - name: Apply Kyverno GeneratingPolicy and assert it exists
       try:
         - apply:
             file: ../block-signing-server-access.yaml
         - assert:
-            file: chainsaw-assert-clusterpolicy.yaml
+            file: chainsaw-assert-generatingpolicy.yaml
     - name: create-test-namespace
       try:
         - apply:
